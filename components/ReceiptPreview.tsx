@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
-import { getNetworkPrinterConfig, printBluetooth, printNetwork, RECEIPT_COLUMNS, RECEIPT_WIDTH_MM, type PaperProfile } from '@/utils/printer';
+import { getNetworkPrinterConfig, printBluetooth, printNetworkDetailed, RECEIPT_COLUMNS, RECEIPT_WIDTH_MM, type PaperProfile } from '@/utils/printer';
 import { imprimirNaStone } from '@/utils/impressaoStone';
 
 type Request = { text: string; title: string; perfil?: PaperProfile; usarMaquininhaStone?: boolean; conteudoStone?: StoneItens };
@@ -23,15 +23,16 @@ function ReceiptPreview({ request, onClose }: Props) {
   // ReceiptMono is bundled DejaVu Sans Mono (advance 0.60205 em). A small
   // allowance prevents subpixel rounding from clipping the final column.
   // Extra-long original lines fit too, without changing the restaurant header.
-  const fontSize = paperWidth > 0 ? (paperWidth - 1) / (columns * 0.61) : 1;
+  const fontSize = paperWidth > 0 ? (paperWidth - 1) / (columns * 0.63) : 1;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const deviceFallback = () => new Promise<'retry' | 'device' | 'cancel'>(resolve => {
-    Alert.alert('Impressora não disponível', 'Não foi possível imprimir via Bluetooth. O que deseja fazer?', [
+  const deviceFallback = (motivoRede?: string) => new Promise<'retry' | 'device' | 'cancel'>(resolve => {
+    const aviso = motivoRede ? `Impressora de rede: ${motivoRede}\n\n` : '';
+    Alert.alert('Impressora não disponível', `${aviso}Não foi possível imprimir via Bluetooth. O que deseja fazer?`, [
       { text: 'Tentar novamente', onPress: () => resolve('retry') },
       { text: 'Imprimir pelo aparelho', onPress: () => resolve('device') },
       { text: 'Cancelar', style: 'cancel', onPress: () => resolve('cancel') },
@@ -75,13 +76,16 @@ function ReceiptPreview({ request, onClose }: Props) {
         }
       }
       // Impressora de rede configurada (so Android): tenta primeiro; se falhar segue para o Bluetooth.
+      let motivoRede: string | undefined;
       if (Platform.OS === 'android' && (await getNetworkPrinterConfig()).ip) {
-        if (await printNetwork(text, perfil)) { onClose(true); return; }
+        const r = await printNetworkDetailed(text, perfil);
+        if (r.ok) { onClose(true); return; }
+        motivoRede = r.motivo;
         if (!alive.current) return;
       }
       while (alive.current) {
         if (await printBluetooth(text, perfil)) { onClose(true); return; }
-        const choice = await deviceFallback();
+        const choice = await deviceFallback(motivoRede);
         if (choice === 'cancel' || !alive.current) return;
         if (choice === 'device') {
           const { printReceiptTextOnDevice } = await import('@/utils/receiptPdf');
@@ -106,7 +110,7 @@ function ReceiptPreview({ request, onClose }: Props) {
           <View onLayout={event => setPaperWidth(event.nativeEvent.layout.width)}>
             {paperWidth > 0 && lines.map((line, index) => <Text key={index} allowFontScaling={false}
               numberOfLines={1} ellipsizeMode="clip"
-              style={[styles.receiptText, { fontSize, lineHeight: fontSize * 1.35 }]}>{line || ' '}</Text>)}
+              style={[styles.receiptText, { fontSize, lineHeight: fontSize * 1.35 }]}>{line ? line.replace(/ /g, '\u00a0') : ' '}</Text>)}
           </View>
         </View>
       </ScrollView>

@@ -27,6 +27,22 @@ export const PAPER_PROFILE_80: PaperProfile = {
   nome: "80 mm", widthMm: 80, columns: 48, fontB: false, lineSpacingDots: RECEIPT_LINE_SPACING_DOTS,
 };
 
+// Tempo limite do lado do app: a parte nativa da biblioteca nem sempre responde (ex.: pedido de permissao Bluetooth que nunca devolve).
+export const PRINT_APP_TIMEOUT_MS = 15000;
+const ehTempoEsgotado = (err: any) => !!err && err.tempoEsgotado === true;
+function comTempoLimite<T>(promessa: Promise<T>, etapa: string, ms: number = PRINT_APP_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      console.log("[printer] Tempo esgotado (" + ms / 1000 + " s) na etapa: " + etapa);
+      reject(Object.assign(new Error("Tempo esgotado: " + etapa), { tempoEsgotado: true }));
+    }, ms);
+    promessa.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); },
+    );
+  });
+}
+
 let ThermalPrinterModule: any = null;
 
 export async function loadPrinterModule() {
@@ -59,9 +75,10 @@ export async function printBluetooth(payload: string, profile?: PaperProfile): P
     const config: any = { payload: toBluetoothText(payload, profile), printerWidthMM: profile ? profile.widthMm : RECEIPT_WIDTH_MM };
     // Sem perfil (ou com o de 58 mm, 32 colunas) nada muda; com outra largura informa as colunas por linha.
     if (RECEIPT_FONT_B || (profile && (profile.fontB || profile.columns !== RECEIPT_COLUMNS))) config.printerNbrCharactersPerLine = profile ? profile.columns : 48;
-    await mod.printBluetooth(config);
+    await comTempoLimite(mod.printBluetooth(config), "impressao Bluetooth");
     return true;
   } catch (err: any) {
+    if (!ehTempoEsgotado(err)) console.log("[printer] Falha na impressao Bluetooth:", err?.message || err);
     return false;
   }
 }
@@ -110,17 +127,18 @@ export async function printNetworkDetailed(payload: string, profile?: PaperProfi
       return falha("Módulo de impressora indisponível neste aparelho.", err);
     }
     if (!mod || !mod.printTcp) return falha("Módulo de impressora sem suporte à impressão por rede.");
-    await mod.printTcp({
+    await comTempoLimite(mod.printTcp({
       ip,
       port,
       timeout: NETWORK_PRINT_TIMEOUT_MS,
       payload: toBluetoothText(payload, profile),
       printerWidthMM: profile ? profile.widthMm : RECEIPT_WIDTH_MM,
       printerNbrCharactersPerLine: profile ? profile.columns : RECEIPT_COLUMNS,
-    });
+    }), "impressao por rede");
     return { ok: true };
   } catch (err: any) {
-    return falha("Falha ao imprimir em " + "a impressora de rede: " + (err?.message || "erro desconhecido"), err);
+    if (ehTempoEsgotado(err)) return { ok: false, motivo: "A impressora de rede não respondeu em 15 segundos" };
+    return falha("Falha ao imprimir na impressora de rede: " + (err?.message || "erro desconhecido"), err);
   }
 }
 
