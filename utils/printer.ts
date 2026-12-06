@@ -1,4 +1,5 @@
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // Shared paper geometry for Bluetooth text, on-screen paper and device printing.
 // 40 colunas com fonte B (menor) causaram papel em branco na impressora testada;
@@ -63,6 +64,68 @@ export async function printBluetooth(payload: string, profile?: PaperProfile): P
   } catch (err: any) {
     return false;
   }
+}
+
+// Impressora de rede (TCP): configuracao guardada so no aparelho. A biblioteca imprime por rede apenas no Android.
+const NETWORK_PRINTER_KEY = "@cozinhafast/impressora_rede";
+export const NETWORK_PRINTER_DEFAULT_PORT = 9100;
+export const NETWORK_PRINT_TIMEOUT_MS = 10000;
+export type NetworkPrinterConfig = { ip: string; port: number };
+
+export async function saveNetworkPrinterConfig(config: { ip: string; port?: number }): Promise<void> {
+  const port = Number.isInteger(config.port) && (config.port as number) > 0 ? (config.port as number) : NETWORK_PRINTER_DEFAULT_PORT;
+  await AsyncStorage.setItem(NETWORK_PRINTER_KEY, JSON.stringify({ ip: String(config.ip ?? "").trim(), port }));
+}
+
+export async function getNetworkPrinterConfig(): Promise<NetworkPrinterConfig> {
+  try {
+    const raw = await AsyncStorage.getItem(NETWORK_PRINTER_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      const port = Number(p?.port);
+      return { ip: String(p?.ip ?? "").trim(), port: Number.isInteger(port) && port > 0 ? port : NETWORK_PRINTER_DEFAULT_PORT };
+    }
+  } catch (err) {
+    console.log("[printer] Falha ao ler a configuracao da impressora de rede:", err);
+  }
+  return { ip: "", port: NETWORK_PRINTER_DEFAULT_PORT };
+}
+
+export type NetworkPrintResult = { ok: boolean; motivo?: string };
+
+// Mesma impressao de printNetwork, mas devolvendo o motivo da falha para a tela de configuracao.
+export async function printNetworkDetailed(payload: string, profile?: PaperProfile): Promise<NetworkPrintResult> {
+  const falha = (motivo: string, err?: unknown): NetworkPrintResult => {
+    console.log("[printer] Impressao por rede nao realizada: " + motivo, err ?? "");
+    return { ok: false, motivo };
+  };
+  try {
+    if (Platform.OS !== "android") return falha("A impressão por rede só funciona no Android.");
+    const { ip, port } = await getNetworkPrinterConfig();
+    if (!ip) return falha("Nenhum IP salvo para a impressora de rede.");
+    let mod: any = null;
+    try {
+      mod = (await import("react-native-thermal-printer" as any)).default;
+    } catch (err) {
+      return falha("Módulo de impressora indisponível neste aparelho.", err);
+    }
+    if (!mod || !mod.printTcp) return falha("Módulo de impressora sem suporte à impressão por rede.");
+    await mod.printTcp({
+      ip,
+      port,
+      timeout: NETWORK_PRINT_TIMEOUT_MS,
+      payload: toBluetoothText(payload, profile),
+      printerWidthMM: profile ? profile.widthMm : RECEIPT_WIDTH_MM,
+      printerNbrCharactersPerLine: profile ? profile.columns : RECEIPT_COLUMNS,
+    });
+    return { ok: true };
+  } catch (err: any) {
+    return falha("Falha ao imprimir em " + "a impressora de rede: " + (err?.message || "erro desconhecido"), err);
+  }
+}
+
+export async function printNetwork(payload: string, profile?: PaperProfile): Promise<boolean> {
+  return (await printNetworkDetailed(payload, profile)).ok;
 }
 
 export type ReceiptRestaurante = {
