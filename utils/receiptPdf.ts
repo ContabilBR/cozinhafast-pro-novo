@@ -5,11 +5,12 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { PDFDocument, decodeFromBase64, encodeToBase64 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import { RECEIPT_COLUMNS, RECEIPT_WIDTH_MM } from './printer';
+import { RECEIPT_COLUMNS, RECEIPT_WIDTH_MM, type PaperProfile } from './printer';
 
 export type ReceiptPdf = { text: string; uri: string; html: string };
-const WIDTH = RECEIPT_WIDTH_MM * 72 / 25.4;
-const MARGIN = 3 * 72 / 25.4;
+const MARGIN_MM = 3;
+const MARGIN = MARGIN_MM * 72 / 25.4;
+const mmToPt = (mm: number) => mm * 72 / 25.4;
 let fontData: Promise<Uint8Array> | undefined;
 
 function loadReceiptFont(): Promise<Uint8Array> {
@@ -26,47 +27,52 @@ function loadReceiptFont(): Promise<Uint8Array> {
 }
 
 // The source is never trimmed, re-formatted or regenerated when confirming print.
-// Wrap only at the same 32-column paper boundary, including existing blank lines.
-function paperLines(text: string): string[] {
+// Wrap only at the paper's column boundary (32 by default), including existing blank lines.
+function paperLines(text: string, columns: number): string[] {
   return text.split('\n').flatMap(line => {
     const chars = Array.from(line.replace(/\r$/, ''));
     if (!chars.length) return [''];
     const result: string[] = [];
-    for (let i = 0; i < chars.length; i += RECEIPT_COLUMNS) result.push(chars.slice(i, i + RECEIPT_COLUMNS).join(''));
+    for (let i = 0; i < chars.length; i += columns) result.push(chars.slice(i, i + columns).join(''));
     return result;
   });
 }
 
 // Browser/system-print HTML belongs here, never in the on-screen preview.
-function receiptHtml(text: string, bytes: Uint8Array, size: number): string {
+function receiptHtml(text: string, bytes: Uint8Array, size: number, widthMm: number): string {
   const fontBase64 = encodeToBase64(bytes);
   const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return `<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:ReceiptMono;src:url(data:font/ttf;base64,${fontBase64})} @page{size:58mm auto;margin:3mm}html,body{margin:0;padding:0;color:#000;background:#fff}pre{font-family:ReceiptMono,monospace;font-size:${size}pt;line-height:${size * 1.35}pt;width:52mm;white-space:pre;margin:0;font-variant-ligatures:none}</style></head><body><pre>${escape(text)}</pre></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>@font-face{font-family:ReceiptMono;src:url(data:font/ttf;base64,${fontBase64})} @page{size:${widthMm}mm auto;margin:${MARGIN_MM}mm}html,body{margin:0;padding:0;color:#000;background:#fff}pre{font-family:ReceiptMono,monospace;font-size:${size}pt;line-height:${size * 1.35}pt;width:${widthMm - MARGIN_MM * 2}mm;white-space:pre;margin:0;font-variant-ligatures:none}</style></head><body><pre>${escape(text)}</pre></body></html>`;
 }
 
 /** Called only after confirming web print or choosing 'Imprimir pelo aparelho'. */
-export async function printReceiptTextOnDevice(text: string): Promise<void> {
+export async function printReceiptTextOnDevice(text: string, profile?: PaperProfile): Promise<void> {
+  const widthMm = profile?.widthMm ?? RECEIPT_WIDTH_MM;
+  const columns = profile?.columns ?? RECEIPT_COLUMNS;
   if (Platform.OS === 'web') {
     // The browser dialog needs HTML, not a PDF/Blob or temporary file.
     const bytes = await loadReceiptFont();
-    const size = (WIDTH - MARGIN * 2) / (RECEIPT_COLUMNS * (1233 / 2048));
-    await Print.printAsync({ html: receiptHtml(text, bytes, size) });
+    const size = (mmToPt(widthMm) - MARGIN * 2) / (columns * (1233 / 2048));
+    await Print.printAsync({ html: receiptHtml(text, bytes, size, widthMm) });
     return;
   }
-  const pdf = await generateReceiptPdf(text);
+  const pdf = await generateReceiptPdf(text, profile);
   try { await printReceiptOnDevice(pdf); }
   finally { await releaseReceiptPdf(pdf).catch(() => {}); }
 }
 
 /** PDF generation is retained only for system-print/share fallbacks, not preview. */
-export async function generateReceiptPdf(text: string): Promise<ReceiptPdf> {
+export async function generateReceiptPdf(text: string, profile?: PaperProfile): Promise<ReceiptPdf> {
+  const widthMm = profile?.widthMm ?? RECEIPT_WIDTH_MM;
+  const columns = profile?.columns ?? RECEIPT_COLUMNS;
+  const WIDTH = mmToPt(widthMm);
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   const bytes = await loadReceiptFont();
   const font = await doc.embedFont(bytes, { subset: true });
-  const size = (WIDTH - MARGIN * 2) / font.widthOfTextAtSize('0'.repeat(RECEIPT_COLUMNS), 1);
+  const size = (WIDTH - MARGIN * 2) / font.widthOfTextAtSize('0'.repeat(columns), 1);
   const leading = size * 1.35;
-  const lines = paperLines(text);
+  const lines = paperLines(text, columns);
   // PDF has a finite page limit. Very long checks continue onto full-width pages.
   const maxLines = Math.floor((14000 - MARGIN * 2) / leading);
   for (let start = 0; start < lines.length; start += maxLines) {
@@ -78,7 +84,7 @@ export async function generateReceiptPdf(text: string): Promise<ReceiptPdf> {
     });
   }
   const base64 = await doc.saveAsBase64();
-  const html = receiptHtml(lines.join('\n'), bytes, size);
+  const html = receiptHtml(lines.join('\n'), bytes, size, widthMm);
   let uri: string;
   if (Platform.OS === 'web') {
     const buffer = Uint8Array.from(decodeFromBase64(base64)).buffer;
