@@ -8,6 +8,7 @@ import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPut } from "@/utils/api";
 import { formatCurrency, formatRelativeTime, parseBRL } from "@/utils/helpers";
 import { formatViaEntrega, formatEtiquetaLacre, imprimirViaDelivery } from "@/utils/deliveryPrinter";
+import { PAPER_PROFILE_80 } from "@/utils/printer";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReceiptPreview } from "@/components/ReceiptPreview";
 import { CampoMoeda } from "@/components/CampoMoeda";
@@ -198,12 +199,12 @@ export default function DeliveryDetalhes() {
             pagamento: { jaFoiPago: params.pagamento.jaFoiPago, total: params.total },
           });
       if (tipo === "via") {
-        await previewReceipt(texto, "Via de entrega");
+        await previewReceipt(texto, "Via de entrega", { perfil: PAPER_PROFILE_80 });
         return;
       }
       // Seal labels intentionally retain direct printing.
       console.log("[DeliveryDetalhes] Calling imprimirViaDelivery, tipo:", tipo);
-      const resultado = await imprimirViaDelivery(texto);
+      const resultado = await imprimirViaDelivery(texto, PAPER_PROFILE_80);
       console.log("[DeliveryDetalhes] imprimirViaDelivery result:", resultado);
       if (resultado === "bluetooth") {
         Alert.alert("Impressão", "Via enviada para a impressora.");
@@ -227,7 +228,7 @@ export default function DeliveryDetalhes() {
                 console.log("[DeliveryDetalhes] Fallback PDF print pressed, tipo:", tipo);
                 try {
                   const { printReceiptTextOnDevice } = await import("@/utils/receiptPdf");
-                  await printReceiptTextOnDevice(texto);
+                  await printReceiptTextOnDevice(texto, PAPER_PROFILE_80);
                   console.log("[DeliveryDetalhes] Fallback PDF print opened");
                 } catch (err) {
                   console.error("[DeliveryDetalhes] Fallback PDF error:", err);

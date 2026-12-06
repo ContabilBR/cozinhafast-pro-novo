@@ -1,4 +1,4 @@
-import { printBluetooth, RECEIPT_COLUMNS } from "./printer";
+import { printBluetooth, PAPER_PROFILE_80, type PaperProfile } from "./printer";
 import { Platform } from "react-native";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -45,7 +45,8 @@ export interface EtiquetaParams {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const W = RECEIPT_COLUMNS;
+// O delivery imprime em papel de 80 mm (48 colunas).
+const W = PAPER_PROFILE_80.columns;
 
 function removeAcentos(text: string): string {
   return text
@@ -65,10 +66,35 @@ function removeAcentos(text: string): string {
     .replace(/[Ñ]/g, "N");
 }
 
+// Quebra por palavras, sem cortar palavra; palavra maior que a largura e dividida.
+// widthOf(i) e a largura da linha i (permite recuo nas linhas de continuacao).
+function wrapWords(text: string, widthOf: (i: number) => number): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (let word of text.split(/\s+/).filter(Boolean)) {
+    while (word.length > widthOf(out.length)) {
+      if (cur) { out.push(cur); cur = ""; }
+      const cut = widthOf(out.length);
+      out.push(word.slice(0, cut));
+      word = word.slice(cut);
+    }
+    if (!cur) cur = word;
+    else if ((cur + " " + word).length <= widthOf(out.length)) cur += " " + word;
+    else { out.push(cur); cur = word; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// Texto livre (sem acentos) quebrado na largura do papel; devolve as linhas unidas por \n.
+function wrapText(text: string): string {
+  return wrapWords(removeAcentos(text), () => W).join("\n");
+}
+
 function center(text: string): string {
-  const t = removeAcentos(text).slice(0, W);
-  const pad = Math.max(0, Math.floor((W - t.length) / 2));
-  return " ".repeat(pad) + t;
+  return wrapWords(removeAcentos(text), () => W)
+    .map((l) => " ".repeat(Math.max(0, Math.floor((W - l.length) / 2))) + l)
+    .join("\n");
 }
 
 function row(left: string, right: string): string {
@@ -135,23 +161,23 @@ export function formatViaEntrega(params: ViaEntregaParams): string {
 
   // 2. Pedido
   lines.push(center("PEDIDO #" + params.codigo.toUpperCase()));
-  lines.push(removeAcentos(formatDateTime(params.criadoEm)));
+  lines.push(wrapText(formatDateTime(params.criadoEm)));
   if (params.horarioLimite) {
-    lines.push(removeAcentos("Entrega ate " + params.horarioLimite));
+    lines.push(wrapText("Entrega ate " + params.horarioLimite));
   }
 
   // 3. Cliente e endereço
   lines.push(sep());
   lines.push(removeAcentos("CLIENTE E ENDERECO:"));
-  lines.push(removeAcentos(params.clienteNome));
-  if (params.clienteTelefone) lines.push(removeAcentos(params.clienteTelefone));
-  if (params.endereco) lines.push(removeAcentos(params.endereco));
-  if (params.bairro) lines.push(removeAcentos(params.bairro));
-  if (params.complemento) lines.push(removeAcentos(params.complemento));
-  if (params.cep) lines.push(removeAcentos("CEP: " + params.cep));
-  if (params.referencia) lines.push(removeAcentos("Ref: " + params.referencia));
+  lines.push(wrapText(params.clienteNome));
+  if (params.clienteTelefone) lines.push(wrapText(params.clienteTelefone));
+  if (params.endereco) lines.push(wrapText(params.endereco));
+  if (params.bairro) lines.push(wrapText(params.bairro));
+  if (params.complemento) lines.push(wrapText(params.complemento));
+  if (params.cep) lines.push(wrapText("CEP: " + params.cep));
+  if (params.referencia) lines.push(wrapText("Ref: " + params.referencia));
   if (params.observacaoGeral) {
-    lines.push(removeAcentos("** OBS: " + params.observacaoGeral + " **"));
+    lines.push(wrapText("** OBS: " + params.observacaoGeral + " **"));
   }
 
   // 4. Itens
@@ -159,12 +185,18 @@ export function formatViaEntrega(params: ViaEntregaParams): string {
   lines.push("ITENS:");
   const itensAtivos = params.itens.filter((i) => !i.cancelado);
   for (const item of itensAtivos) {
-    const nomeMax = removeAcentos(item.nome).slice(0, 20);
-    const qtdPrefix = item.quantidade + "x " + nomeMax;
-    const precoTotal = item.preco * item.quantidade;
-    lines.push(row(qtdPrefix, formatMoney(precoTotal)));
+    const prefix = item.quantidade + "x ";
+    const indent = " ".repeat(prefix.length);
+    const precoTotal = formatMoney(item.preco * item.quantidade);
+    const nomeLinhas = wrapWords(removeAcentos(item.nome), (i) => (i === 0 ? W - prefix.length - precoTotal.length - 1 : W - prefix.length));
+    const primeira = nomeLinhas.shift() || "";
+    lines.push(row(prefix + primeira, precoTotal));
+    for (const l of nomeLinhas) lines.push(indent + l);
+    if (item.quantidade > 1) lines.push(indent + "(" + formatMoney(item.preco) + " cada)");
     if (item.observacao) {
-      lines.push(removeAcentos("  > " + item.observacao));
+      // Continuacao recuada, alinhada depois do sinal de maior
+      const obsLinhas = wrapWords(removeAcentos(item.observacao), (i) => W - 4);
+      obsLinhas.forEach((l, i) => lines.push((i === 0 ? "  > " : "    ") + l));
     }
   }
 
@@ -193,9 +225,9 @@ export function formatViaEntrega(params: ViaEntregaParams): string {
         const match = pag.trocoParaRef.match(/[\d.,]+/);
         const trocoParaVal = match ? parseFloat(match[0].replace(",", ".")) : 0;
         const trocoDevolver = trocoParaVal > 0 ? trocoParaVal - params.total : 0;
-        lines.push(removeAcentos("Cliente paga com " + formatMoney(trocoParaVal)));
+        lines.push(wrapText("Cliente paga com " + formatMoney(trocoParaVal)));
         if (trocoDevolver > 0) {
-          lines.push(removeAcentos("Levar troco de " + formatMoney(trocoDevolver)));
+          lines.push(wrapText("Levar troco de " + formatMoney(trocoDevolver)));
         } else {
           lines.push(center("Levar troco"));
         }
@@ -213,17 +245,17 @@ export function formatViaEntrega(params: ViaEntregaParams): string {
   lines.push(sep());
   lines.push("ENTREGADOR:");
   if (params.entregadorNome) {
-    lines.push(removeAcentos(params.entregadorNome));
+    lines.push(wrapText(params.entregadorNome));
     if (params.saiuEm) {
-      lines.push(removeAcentos("Saiu: " + formatHHMM(params.saiuEm)));
+      lines.push(wrapText("Saiu: " + formatHHMM(params.saiuEm)));
     }
   } else {
-    lines.push("Nome: ____________________");
+    lines.push("Nome: " + "_".repeat(W - 6 - 2));
   }
 
   // 8. Rodapé
   lines.push(sep());
-  lines.push(removeAcentos("Conferido por: _______________"));
+  lines.push("Conferido por: " + "_".repeat(W - 15 - 2));
   lines.push("");
   const primeiroNome = removeAcentos(params.clienteNome.split(" ")[0] || params.clienteNome);
   lines.push(center("Bom apetite, " + primeiroNome + "!"));
@@ -264,16 +296,16 @@ export function formatEtiquetaLacre(params: EtiquetaParams): string {
 // ─── imprimirViaDelivery ──────────────────────────────────────────────────────
 
 /** Direct printing is reserved for the seal label. Delivery slips use the preview. */
-export async function imprimirViaDelivery(texto: string): Promise<"bluetooth" | "fallback" | "erro"> {
+export async function imprimirViaDelivery(texto: string, perfil?: PaperProfile): Promise<"bluetooth" | "fallback" | "erro"> {
   try {
     if (Platform.OS === "web") {
       const { printReceiptTextOnDevice } = await import("./receiptPdf");
-      await printReceiptTextOnDevice(texto);
+      await printReceiptTextOnDevice(texto, perfil);
       return "fallback";
     }
-    if (await printBluetooth(texto)) return "bluetooth";
+    if (await printBluetooth(texto, perfil)) return "bluetooth";
     const { generateReceiptPdf, releaseReceiptPdf, shareReceiptPdf } = await import("./receiptPdf");
-    const pdf = await generateReceiptPdf(texto);
+    const pdf = await generateReceiptPdf(texto, perfil);
     try {
       await shareReceiptPdf(pdf);
       return "fallback";
