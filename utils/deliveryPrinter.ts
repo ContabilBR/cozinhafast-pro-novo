@@ -1,4 +1,4 @@
-import { printBluetooth, PAPER_PROFILE_80, type PaperProfile } from "./printer";
+import { getNetworkPrinterConfig, printBluetooth, printNetwork, PAPER_PROFILE_80, type PaperProfile } from "./printer";
 import { Platform } from "react-native";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -296,13 +296,15 @@ export function formatEtiquetaLacre(params: EtiquetaParams): string {
 // ─── imprimirViaDelivery ──────────────────────────────────────────────────────
 
 /** Direct printing is reserved for the seal label. Delivery slips use the preview. */
-export async function imprimirViaDelivery(texto: string, perfil?: PaperProfile): Promise<"bluetooth" | "fallback" | "erro"> {
+export async function imprimirViaDelivery(texto: string, perfil?: PaperProfile): Promise<"rede" | "bluetooth" | "fallback" | "erro"> {
   try {
     if (Platform.OS === "web") {
       const { printReceiptTextOnDevice } = await import("./receiptPdf");
       await printReceiptTextOnDevice(texto, perfil);
       return "fallback";
     }
+    // Impressora de rede configurada (so Android): tenta primeiro; se falhar segue o caminho atual.
+    if (Platform.OS === "android" && (await getNetworkPrinterConfig()).ip && (await printNetwork(texto, perfil))) return "rede";
     if (await printBluetooth(texto, perfil)) return "bluetooth";
     const { generateReceiptPdf, releaseReceiptPdf, shareReceiptPdf } = await import("./receiptPdf");
     const pdf = await generateReceiptPdf(texto, perfil);

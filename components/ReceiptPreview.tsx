@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
-import { printBluetooth, RECEIPT_COLUMNS, RECEIPT_WIDTH_MM, type PaperProfile } from '@/utils/printer';
+import { getNetworkPrinterConfig, printBluetooth, printNetwork, RECEIPT_COLUMNS, RECEIPT_WIDTH_MM, type PaperProfile } from '@/utils/printer';
 import { imprimirNaStone } from '@/utils/impressaoStone';
 
 type Request = { text: string; title: string; perfil?: PaperProfile; usarMaquininhaStone?: boolean; conteudoStone?: StoneItens };
@@ -73,6 +73,11 @@ function ReceiptPreview({ request, onClose }: Props) {
             if (c === 'cancel' || !alive.current) return;
           }
         }
+      }
+      // Impressora de rede configurada (so Android): tenta primeiro; se falhar segue para o Bluetooth.
+      if (Platform.OS === 'android' && (await getNetworkPrinterConfig()).ip) {
+        if (await printNetwork(text, perfil)) { onClose(true); return; }
+        if (!alive.current) return;
       }
       while (alive.current) {
         if (await printBluetooth(text, perfil)) { onClose(true); return; }

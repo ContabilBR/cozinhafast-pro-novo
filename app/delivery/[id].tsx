@@ -206,7 +206,7 @@ export default function DeliveryDetalhes() {
       console.log("[DeliveryDetalhes] Calling imprimirViaDelivery, tipo:", tipo);
       const resultado = await imprimirViaDelivery(texto, PAPER_PROFILE_80);
       console.log("[DeliveryDetalhes] imprimirViaDelivery result:", resultado);
-      if (resultado === "bluetooth") {
+      if (resultado === "bluetooth" || resultado === "rede") {
         Alert.alert("Impressão", "Via enviada para a impressora.");
       } else if (resultado === "fallback") {
         // Sharing já abriu — nada a fazer
