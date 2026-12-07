@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import { apiGet } from '@/utils/api';
 import { aguardarTodas } from '@/utils/promessasSettled';
 import { MOTIVOS_DESCONTO } from '@/utils/desconto';
+import { ROTULO_FORMA } from '@/utils/formasPagamento';
 import {
   FORMATOS, Planilha, Valor, celulaInteiro, celulaMoeda, dataBR, dataHoraBrasil,
   montarResumo, montarTabela, registrarTitulosImpressao,
@@ -88,7 +89,7 @@ interface FechamentoDia {
   pagamentos: {
     formas: Record<'dinheiro' | 'pix' | 'cartao_debito' | 'cartao_credito', {
       quantidade: number; valor_entregue: number; troco: number; valor_liquido: number;
-    }>;
+    }> & { vale_refeicao?: { quantidade: number; valor_entregue: number; troco: number; valor_liquido: number } };
     total_liquido: number; dinheiro_em_caixa: number; comandas_sem_pagamento: number;
     conciliacao: {
       comandas_pago_menor: number; valor_faltante: number;
@@ -106,10 +107,11 @@ interface FechamentoDia {
 }
 
 const PAYMENT_FORMS = [
-  { key: 'dinheiro', label: 'Dinheiro' },
-  { key: 'pix', label: 'Pix' },
-  { key: 'cartao_debito', label: 'Cartão de débito' },
-  { key: 'cartao_credito', label: 'Cartão de crédito' },
+  { key: 'dinheiro', label: ROTULO_FORMA.dinheiro },
+  { key: 'pix', label: ROTULO_FORMA.pix },
+  { key: 'cartao_debito', label: ROTULO_FORMA.cartao_debito },
+  { key: 'vale_refeicao', label: ROTULO_FORMA.vale_refeicao },
+  { key: 'cartao_credito', label: ROTULO_FORMA.cartao_credito },
 ] as const;
 
 type Cell = string | number | null | XLSX.CellObject;
@@ -342,6 +344,7 @@ function assertFechamento(data: FechamentoDia): void {
   }
   assertNumbers(data.pagamentos, ['total_liquido', 'dinheiro_em_caixa', 'comandas_sem_pagamento']);
   PAYMENT_FORMS.forEach(({ key }) => {
+    if (key === 'vale_refeicao' && data.pagamentos?.formas?.[key] === undefined) return;
     assertNumbers(data.pagamentos?.formas?.[key], ['quantidade', 'valor_entregue', 'troco', 'valor_liquido']);
   });
   assertNumbers(data.pagamentos?.conciliacao, ['comandas_pago_menor', 'valor_faltante', 'comandas_pago_maior', 'valor_excedente']);
@@ -421,7 +424,7 @@ function fechamentoSheets(data: FechamentoDia, contexto: ContextoExportacao): Sh
     { titulo: 'Troco', tipo: 'moeda', somar: true },
     { titulo: 'Valor líquido', tipo: 'moeda', somar: true },
   ], PAYMENT_FORMS.map(({ key, label }) => {
-    const forma = pagamentos.formas[key];
+    const forma = pagamentos.formas[key] ?? { quantidade: 0, valor_entregue: 0, troco: 0, valor_liquido: 0 };
     return [label, forma.quantidade, forma.valor_entregue, forma.troco, forma.valor_liquido];
   })));
 

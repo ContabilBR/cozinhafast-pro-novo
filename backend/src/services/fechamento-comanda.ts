@@ -45,7 +45,7 @@
  *    restaurante (por exemplo, fechada pelo próprio pagamento), devolve o recibo do histórico com
  *    jaFechada = true, sem erro e sem publicar o evento outra vez.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import * as schema from "../db/schema/schema.js";
 import type { App } from "../index.js";
 import { realtimeHub } from "../realtime/hub.js";
@@ -98,6 +98,7 @@ export type ResultadoFechamento =
   | { tipo: "nao_encontrada" }
   | { tipo: "tipo_nao_suportado"; tipoComanda: string }
   | { tipo: "nao_aberta" }
+  | { tipo: "itens_na_cozinha" }
   | { tipo: "pagamentos_pendentes" }
   | { tipo: "pago_a_menos"; totalPago: number; totalDevido: number };
 
@@ -158,6 +159,21 @@ export async function fecharComandaEmTransacao(
   // 3) Só comandas abertas fecham (conferência já com a linha travada)
   if (comanda.status !== "aberta") {
     return { tipo: "nao_aberta" };
+  }
+
+  // 3b) Item ainda na cozinha (pendente ou em preparo) segura o fechamento; nada foi alterado até aqui.
+  //     Prontos, entregues e cancelados não bloqueiam.
+  const naCozinha = await tx
+    .select({ id: schema.pedidos.id })
+    .from(schema.pedidos)
+    .where(and(
+      eq(schema.pedidos.comandaId, comandaId),
+      eq(schema.pedidos.restauranteId, restauranteId),
+      inArray(schema.pedidos.status, ["pendente", "em_preparo"])
+    ))
+    .limit(1);
+  if (naCozinha.length > 0) {
+    return { tipo: "itens_na_cozinha" };
   }
 
   // Número da mesa (consulta separada, sem join)

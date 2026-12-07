@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { View, Text, Pressable, Alert, ActivityIndicator, TextInput } from "react-native";
 import { TelaComTeclado } from "@/components/TelaComTeclado";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
@@ -9,6 +9,7 @@ import { apiGet, apiPost } from "@/utils/api";
 import { formatCurrency } from "@/utils/helpers";
 import { CampoMoeda } from "@/components/CampoMoeda";
 import { formatReceipt } from "@/utils/printer";
+import { montarCupomStone } from "@/utils/receiptStone";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReceiptPreview } from "@/components/ReceiptPreview";
 import { calcularTotalComDesconto } from "@/utils/desconto";
@@ -17,12 +18,8 @@ import { CobrancaMaquininha } from "@/components/CobrancaMaquininha";
 const ETAPAS = ["resumo", "gorjeta", "divisao", "pagamento"] as const;
 type Etapa = typeof ETAPAS[number];
 
-const FORMAS = [
-  { key: "dinheiro", label: "Dinheiro", icon: "cash-outline" as const },
-  { key: "pix", label: "Pix", icon: "qr-code-outline" as const },
-  { key: "cartao_credito", label: "Crédito", icon: "card-outline" as const },
-  { key: "cartao_debito", label: "Débito", icon: "card-outline" as const },
-];
+import { SeletorFormaPagamento } from "@/components/SeletorFormaPagamento";
+import { rotuloForma } from "@/utils/formasPagamento";
 
 export default function FecharContaScreen() {
   const COLORS = useColors();
@@ -34,8 +31,10 @@ export default function FecharContaScreen() {
   const [comanda, setComanda] = useState<any>(null);
   const [pedidos, setPedidos] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [gorjetaMode, setGorjetaMode] = useState<"none"|"10"|"custom">("none");
+  const [gorjetaMode, setGorjetaMode] = useState<"none"|"10"|"custom"|"gravada">("none");
   const [gorjetaInput, setGorjetaInput] = useState("0");
+  // Gorjeta já gravada na comanda (em reais), restaurada ao carregar; vale centavo por centavo
+  const [gorjetaGravada, setGorjetaGravada] = useState(0);
   const [dividir, setDividir] = useState(false);
   const [numPessoas, setNumPessoas] = useState(2);
   const [divisaoResult, setDivisaoResult] = useState<any>(null);
@@ -48,12 +47,17 @@ export default function FecharContaScreen() {
   const { user } = useAuth();
   const [restaurante, setRestaurante] = useState<any>(null);
 
-  useEffect(() => {
+  // Busca ao montar e sempre que a tela volta a ficar em foco (ex.: ao voltar da maquininha).
+  // O carregamento em tela cheia só aparece na primeira carga (loading começa true e nunca volta a true).
+  useFocusEffect(useCallback(() => {
     const fetchData = async () => {
       try {
         const c = await apiGet<any>("/api/comandas/" + id);
         setComanda(c);
         setPedidos(c.pedidos || []);
+        // Gorjeta já gravada (ex.: ao voltar da maquininha): restaura como escolhida
+        const gravada = Math.round((Number(c.gorjeta) || 0) * 100) / 100;
+        if (gravada > 0) { setGorjetaGravada(gravada); setGorjetaMode("gravada"); }
         const pag = await apiGet<any>("/api/comandas/" + id + "/pagamentos");
         setPagamentos(pag.pagamentos || []);
         setTotalPago(pag.total_pago || 0);
@@ -61,7 +65,7 @@ export default function FecharContaScreen() {
       finally { setLoading(false); }
     };
     fetchData();
-  }, [id]);
+  }, [id]));
 
   // Dados do restaurante para o cabeçalho da conferência: carga separada, sem bloquear a tela.
   useEffect(() => {
@@ -72,7 +76,7 @@ export default function FecharContaScreen() {
   const subtotal = pedidos
     .filter((p: any) => p.status !== "cancelado")
     .reduce((s: number, p: any) => s + parseFloat(p.precoUnitario || p.preco_unitario || "0") * (p.quantidade || 1), 0);
-  const gorjetaValue = gorjetaMode === "10" ? subtotal * 0.1 : gorjetaMode === "custom" ? subtotal * (Math.max(0, parseFloat(gorjetaInput.replace(",", ".")) || 0) / 100) : 0;
+  const gorjetaValue = gorjetaMode === "gravada" ? gorjetaGravada : gorjetaMode === "10" ? subtotal * 0.1 : gorjetaMode === "custom" ? subtotal * (Math.max(0, parseFloat(gorjetaInput.replace(",", ".")) || 0) / 100) : 0;
   const { descontoEfetivo } = calcularTotalComDesconto(subtotal, comanda?.desconto_tipo, comanda?.desconto_valor);
   const temDesconto = comanda?.desconto_tipo === "desconto" || comanda?.desconto_tipo === "cortesia";
   const totalFinal = subtotal - descontoEfetivo + gorjetaValue;
@@ -81,8 +85,9 @@ export default function FecharContaScreen() {
   const valorPorPessoa = dividir && numPessoas > 1 ? Math.ceil(restante / numPessoas * 100) / 100 : restante;
   const valorPessoaAtual = dividir && divisaoResult?.divisao ? (divisaoResult.divisao[pessoaAtual]?.total_a_pagar || divisaoResult.divisao[pessoaAtual]?.valor || valorPorPessoa) : restante;
 
-  const selectGorjeta = (mode: "none"|"10"|"custom") => {
+  const selectGorjeta = (mode: "none"|"10"|"custom"|"gravada") => {
     setGorjetaMode(mode);
+    if (mode === "gravada") return;
     if (mode === "none") setGorjetaInput("0");
     if (mode === "10") setGorjetaInput("10");
     if (mode === "custom") setGorjetaInput("");
@@ -124,7 +129,10 @@ export default function FecharContaScreen() {
       await apiPost("/api/comandas/" + id + "/fechar", { gorjeta: gorjetaValue });
       Alert.alert("Conta fechada!", "Comanda encerrada.", [{ text: "OK", onPress: () => router.dismissAll() }]);
     } catch (err: any) {
-      if (err?.status === 400) {
+      if (err?.status === 409 && /cozinha/i.test(String(err?.message ?? ""))) {
+        // Itens na cozinha: mostra a mensagem do servidor e mantém na tela; os pagamentos já ficaram registrados
+        Alert.alert("Ainda não dá para fechar", err.message);
+      } else if (err?.status === 400) {
         Alert.alert("Registrado!", "Volte para fechar quando pronto.", [{ text: "OK", onPress: () => router.back() }]);
       } else {
         Alert.alert("Erro ao fechar", err?.message || "Não foi possível fechar a comanda. Tente novamente.");
@@ -159,7 +167,7 @@ export default function FecharContaScreen() {
       const q = p.quantidade || 1;
       return { quantidade: q, nome: p.pratoNome || p.prato_nome || p.prato?.nome || "Item", preco: unit * q, precoUnitario: unit };
     });
-    const texto = formatReceipt({
+    const dadosCupom = {
       restaurante,
       mesa: comanda?.mesa_numero,
       rotulo: comanda?.rotulo,
@@ -172,8 +180,10 @@ export default function FecharContaScreen() {
       gorjeta: gorjetaValue,
       total: totalFinal,
       divisao: dividir && numPessoas > 1 ? { pessoas: numPessoas, valorPorPessoa } : null,
-    });
-    await previewReceipt(texto, "Conferência de conta da mesa");
+    };
+    const texto = formatReceipt(dadosCupom);
+    const conteudoStone = montarCupomStone(dadosCupom);
+    await previewReceipt(texto, "Conferência de conta da mesa", { usarMaquininhaStone: true, conteudoStone });
   };
   const botaoConferencia = (
     <Pressable onPress={imprimirConferencia} style={{ borderWidth: 1, borderColor: COLORS.primary, borderRadius: 12, padding: 14, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8, marginBottom: 10 }}>
@@ -305,9 +315,10 @@ export default function FecharContaScreen() {
           {temDesconto && <View style={cardStyle}>{linhaDesconto}</View>}
           <Text style={labelStyle}>Gorjeta</Text>
           <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
-            {[{ mode: "none" as const, label: "Sem gorjeta" }, { mode: "10" as const, label: "10%" }, { mode: "custom" as const, label: "Outro" }].map((opt) => (
+            {[{ mode: "none" as const, label: "Sem gorjeta" }, ...(gorjetaGravada > 0 ? [{ mode: "gravada" as const, label: "Gravada" }] : []), { mode: "10" as const, label: "10%" }, { mode: "custom" as const, label: "Outro" }].map((opt) => (
               <Pressable key={opt.mode} onPress={() => selectGorjeta(opt.mode)} style={{ flex: 1, backgroundColor: gorjetaMode === opt.mode ? COLORS.primary : COLORS.surface, borderRadius: 10, padding: 12, alignItems: "center", borderWidth: 0.5, borderColor: gorjetaMode === opt.mode ? COLORS.primary : COLORS.surfaceSecondary }}>
                 <Text style={{ fontSize: 13, fontWeight: "500", color: gorjetaMode === opt.mode ? "white" : COLORS.text }}>{opt.label}</Text>
+                {opt.mode === "gravada" && <Text style={{ fontSize: 11, color: gorjetaMode === opt.mode ? "rgba(255,255,255,0.7)" : COLORS.textTertiary, marginTop: 2 }}>{formatCurrency(gorjetaGravada)}</Text>}
                 {opt.mode === "10" && <Text style={{ fontSize: 11, color: gorjetaMode === opt.mode ? "rgba(255,255,255,0.7)" : COLORS.textTertiary, marginTop: 2 }}>{formatCurrency(subtotal * 0.1)}</Text>}
               </Pressable>
             ))}
@@ -381,7 +392,6 @@ export default function FecharContaScreen() {
               <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}><Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Total da comanda</Text><Text style={{ fontSize: 13, color: COLORS.text }}>{formatCurrency(totalFinal)}</Text></View>
             </>) : (<>
               <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}><Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Total da comanda</Text><Text style={{ fontSize: 13, color: COLORS.text }}>{formatCurrency(totalFinal)}</Text></View>
-              {gorjetaValue > 0 && <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}><Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Gorjeta (no fechamento)</Text><Text style={{ fontSize: 13, color: COLORS.textSecondary }}>{formatCurrency(gorjetaValue)}</Text></View>}
               {gorjetaValue > 0 && <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}><Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Gorjeta</Text><Text style={{ fontSize: 13, color: COLORS.text }}>{formatCurrency(gorjetaValue)}</Text></View>}
             </>)}
             {totalPago > 0 && <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}><Text style={{ fontSize: 13, color: "#22C55E" }}>Já pago</Text><Text style={{ fontSize: 13, color: "#22C55E" }}>{formatCurrency(totalPago)}</Text></View>}
@@ -392,16 +402,9 @@ export default function FecharContaScreen() {
           </View>
           {semCobranca ? avisoSemCobranca : (<>
           <Text style={labelStyle}>Forma de pagamento</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
-            {FORMAS.map((f) => (
-              <Pressable key={f.key} onPress={() => setForma(f.key)} style={{ flex: 1, minWidth: "45%", backgroundColor: forma === f.key ? COLORS.primary : COLORS.surface, borderRadius: 12, padding: 14, alignItems: "center", borderWidth: 0.5, borderColor: forma === f.key ? COLORS.primary : COLORS.surfaceSecondary }}>
-                <Ionicons name={f.icon} size={24} color={forma === f.key ? "white" : COLORS.textSecondary} />
-                <Text style={{ fontSize: 13, fontWeight: "500", color: forma === f.key ? "white" : COLORS.text, marginTop: 6 }}>{f.label}</Text>
-              </Pressable>
-            ))}
-          </View>
+          <SeletorFormaPagamento forma={forma} onChange={setForma} />
           {forma === "dinheiro" && (<><Text style={labelStyle}>Troco para (R$)</Text><CampoMoeda value={trocoInput} onChangeText={setTrocoInput} placeholder="0,00" placeholderTextColor={COLORS.textTertiary} style={{ backgroundColor: COLORS.surface, borderRadius: 10, borderWidth: 0.5, borderColor: COLORS.surfaceSecondary, padding: 12, fontSize: 16, color: COLORS.text, marginBottom: 16 }} /></>)}
-          {pagamentos.length > 0 && <View style={{ ...cardStyle, marginBottom: 16 }}><Text style={labelStyle}>Pagamentos registrados</Text>{pagamentos.map((p: any, i: number) => (<View key={p.id || i} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}><Text style={{ fontSize: 13, color: COLORS.textSecondary }}>{p.formaPagamento || p.forma_pagamento}</Text><Text style={{ fontSize: 13, color: p.status === "confirmado" ? "#22C55E" : "#F59E0B", fontWeight: "500" }}>{formatCurrency(parseFloat(p.valor))} {p.status === "pendente" ? "(pendente)" : "✓"}</Text></View>))}</View>}
+          {pagamentos.length > 0 && <View style={{ ...cardStyle, marginBottom: 16 }}><Text style={labelStyle}>Pagamentos registrados</Text>{pagamentos.map((p: any, i: number) => (<View key={p.id || i} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}><Text style={{ fontSize: 13, color: COLORS.textSecondary }}>{rotuloForma(p.formaPagamento || p.forma_pagamento)}</Text><Text style={{ fontSize: 13, color: p.status === "confirmado" ? "#22C55E" : "#F59E0B", fontWeight: "500" }}>{formatCurrency(parseFloat(p.valor))} {p.status === "pendente" ? "(pendente)" : "✓"}</Text></View>))}</View>}
           <CobrancaMaquininha
             comandaId={String(id)}
             forma={forma}

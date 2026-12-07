@@ -1,4 +1,5 @@
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // Shared paper geometry for Bluetooth text, on-screen paper and device printing.
 // 40 colunas com fonte B (menor) causaram papel em branco na impressora testada;
@@ -9,6 +10,38 @@ export const RECEIPT_WIDTH_MM = 58;
 // Espaco entre linhas no Bluetooth (comando ESC 3); valores maiores afastam as linhas; 0 nao envia o comando (padrao da impressora).
 // 8 e 4 ainda sairam espacados demais e 0 enviado como espacamento zero deixou o papel em branco na impressora testada.
 export const RECEIPT_LINE_SPACING_DOTS = 1;
+
+// Perfis de papel: largura do papel, colunas por linha, fonte e espacamento entre linhas.
+// O perfil de 58 mm repete os valores acima; o de 80 mm imprime 48 colunas na fonte padrao.
+export type PaperProfile = {
+  nome: string;
+  widthMm: number;
+  columns: number;
+  fontB: boolean;
+  lineSpacingDots: number;
+};
+export const PAPER_PROFILE_58: PaperProfile = {
+  nome: "58 mm", widthMm: RECEIPT_WIDTH_MM, columns: RECEIPT_COLUMNS, fontB: RECEIPT_FONT_B, lineSpacingDots: RECEIPT_LINE_SPACING_DOTS,
+};
+export const PAPER_PROFILE_80: PaperProfile = {
+  nome: "80 mm", widthMm: 80, columns: 48, fontB: false, lineSpacingDots: RECEIPT_LINE_SPACING_DOTS,
+};
+
+// Tempo limite do lado do app: a parte nativa da biblioteca nem sempre responde (ex.: pedido de permissao Bluetooth que nunca devolve).
+export const PRINT_APP_TIMEOUT_MS = 15000;
+const ehTempoEsgotado = (err: any) => !!err && err.tempoEsgotado === true;
+function comTempoLimite<T>(promessa: Promise<T>, etapa: string, ms: number = PRINT_APP_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      console.log("[printer] Tempo esgotado (" + ms / 1000 + " s) na etapa: " + etapa);
+      reject(Object.assign(new Error("Tempo esgotado: " + etapa), { tempoEsgotado: true }));
+    }, ms);
+    promessa.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); },
+    );
+  });
+}
 
 let ThermalPrinterModule: any = null;
 
@@ -22,13 +55,15 @@ export async function loadPrinterModule() {
 }
 
 // Texto para a impressora Bluetooth: ASCII puro (as tabelas de caracteres das termicas imprimem lixo nos acentos).
-export function toBluetoothText(text: string): string {
+export function toBluetoothText(text: string, profile?: PaperProfile): string {
+  const fontB = profile ? profile.fontB : RECEIPT_FONT_B;
+  const dots = profile ? profile.lineSpacingDots : RECEIPT_LINE_SPACING_DOTS;
   const plain = String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\n\x20-\x7e]/g, "");
-  const spacing = RECEIPT_LINE_SPACING_DOTS > 0 ? "\x1b3" + String.fromCharCode(Math.min(255, RECEIPT_LINE_SPACING_DOTS)) : "";
-  return spacing + (RECEIPT_FONT_B ? "\x1bM\x01" : "") + plain;
+  const spacing = dots > 0 ? "\x1b3" + String.fromCharCode(Math.min(255, dots)) : "";
+  return spacing + (fontB ? "\x1bM\x01" : "") + plain;
 }
 
-export async function printBluetooth(payload: string): Promise<boolean> {
+export async function printBluetooth(payload: string, profile?: PaperProfile): Promise<boolean> {
   try {
     let mod: any = null;
     try {
@@ -37,13 +72,78 @@ export async function printBluetooth(payload: string): Promise<boolean> {
       return false;
     }
     if (!mod || !mod.printBluetooth) return false;
-    const config: any = { payload: toBluetoothText(payload), printerWidthMM: RECEIPT_WIDTH_MM };
-    if (RECEIPT_FONT_B) config.printerNbrCharactersPerLine = 48;
-    await mod.printBluetooth(config);
+    const config: any = { payload: toBluetoothText(payload, profile), printerWidthMM: profile ? profile.widthMm : RECEIPT_WIDTH_MM };
+    // Sem perfil (ou com o de 58 mm, 32 colunas) nada muda; com outra largura informa as colunas por linha.
+    if (RECEIPT_FONT_B || (profile && (profile.fontB || profile.columns !== RECEIPT_COLUMNS))) config.printerNbrCharactersPerLine = profile ? profile.columns : 48;
+    await comTempoLimite(mod.printBluetooth(config), "impressao Bluetooth");
     return true;
   } catch (err: any) {
+    if (!ehTempoEsgotado(err)) console.log("[printer] Falha na impressao Bluetooth:", err?.message || err);
     return false;
   }
+}
+
+// Impressora de rede (TCP): configuracao guardada so no aparelho. A biblioteca imprime por rede apenas no Android.
+const NETWORK_PRINTER_KEY = "@cozinhafast/impressora_rede";
+export const NETWORK_PRINTER_DEFAULT_PORT = 9100;
+export const NETWORK_PRINT_TIMEOUT_MS = 10000;
+export type NetworkPrinterConfig = { ip: string; port: number };
+
+export async function saveNetworkPrinterConfig(config: { ip: string; port?: number }): Promise<void> {
+  const port = Number.isInteger(config.port) && (config.port as number) > 0 ? (config.port as number) : NETWORK_PRINTER_DEFAULT_PORT;
+  await AsyncStorage.setItem(NETWORK_PRINTER_KEY, JSON.stringify({ ip: String(config.ip ?? "").trim(), port }));
+}
+
+export async function getNetworkPrinterConfig(): Promise<NetworkPrinterConfig> {
+  try {
+    const raw = await AsyncStorage.getItem(NETWORK_PRINTER_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      const port = Number(p?.port);
+      return { ip: String(p?.ip ?? "").trim(), port: Number.isInteger(port) && port > 0 ? port : NETWORK_PRINTER_DEFAULT_PORT };
+    }
+  } catch (err) {
+    console.log("[printer] Falha ao ler a configuracao da impressora de rede:", err);
+  }
+  return { ip: "", port: NETWORK_PRINTER_DEFAULT_PORT };
+}
+
+export type NetworkPrintResult = { ok: boolean; motivo?: string };
+
+// Mesma impressao de printNetwork, mas devolvendo o motivo da falha para a tela de configuracao.
+export async function printNetworkDetailed(payload: string, profile?: PaperProfile): Promise<NetworkPrintResult> {
+  const falha = (motivo: string, err?: unknown): NetworkPrintResult => {
+    console.log("[printer] Impressao por rede nao realizada: " + motivo, err ?? "");
+    return { ok: false, motivo };
+  };
+  try {
+    if (Platform.OS !== "android") return falha("A impressão por rede só funciona no Android.");
+    const { ip, port } = await getNetworkPrinterConfig();
+    if (!ip) return falha("Nenhum IP salvo para a impressora de rede.");
+    let mod: any = null;
+    try {
+      mod = (await import("react-native-thermal-printer" as any)).default;
+    } catch (err) {
+      return falha("Módulo de impressora indisponível neste aparelho.", err);
+    }
+    if (!mod || !mod.printTcp) return falha("Módulo de impressora sem suporte à impressão por rede.");
+    await comTempoLimite(mod.printTcp({
+      ip,
+      port,
+      timeout: NETWORK_PRINT_TIMEOUT_MS,
+      payload: toBluetoothText(payload, profile),
+      printerWidthMM: profile ? profile.widthMm : RECEIPT_WIDTH_MM,
+      printerNbrCharactersPerLine: profile ? profile.columns : RECEIPT_COLUMNS,
+    }), "impressao por rede");
+    return { ok: true };
+  } catch (err: any) {
+    if (ehTempoEsgotado(err)) return { ok: false, motivo: "A impressora de rede não respondeu em 15 segundos" };
+    return falha("Falha ao imprimir na impressora de rede: " + (err?.message || "erro desconhecido"), err);
+  }
+}
+
+export async function printNetwork(payload: string, profile?: PaperProfile): Promise<boolean> {
+  return (await printNetworkDetailed(payload, profile)).ok;
 }
 
 export type ReceiptRestaurante = {

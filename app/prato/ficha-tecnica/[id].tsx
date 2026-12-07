@@ -8,6 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useColors } from '@/hooks/useColors';
 import { AnimatedPressable } from '@/components/AnimatedPressable';
 import { TelaComTeclado } from '@/components/TelaComTeclado';
+import { CampoMoeda, centavosParaTexto, textoParaCentavos } from '@/components/CampoMoeda';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { apiDelete, apiGet, apiPost, apiPut } from '@/utils/api';
 import { aguardarTodas } from '@/utils/promessasSettled';
@@ -15,7 +16,7 @@ import { formatCurrency } from '@/utils/helpers';
 
 type Prato = { id: string; nome: string; preco: number };
 type Insumo = { id: string; nome: string; unidade: string; custo: number | null; ativo: boolean };
-type Vinculo = { id: string; insumoId: string; insumoNome: string; insumoUnidade: string; quantidade: number };
+type Vinculo = { id: string; insumoId: string; insumoNome: string; insumoUnidade: string; quantidade: number; custo: number | null };
 type Dados = { prato: Prato; itens: Vinculo[]; insumos: Insumo[]; aviso: string };
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 function numero(v: unknown): number | null {
@@ -41,7 +42,7 @@ function lerFicha(raw: unknown): Vinculo[] {
   return list.map(row => {
     if (!object(row) || typeof row.id !== 'string' || !row.id || ids.has(row.id) || typeof row.insumoId !== 'string' || !row.insumoId || typeof row.insumoNome !== 'string' || typeof row.insumoUnidade !== 'string' || numero(row.quantidadeUsada) === null) throw new Error('Ficha técnica inválida.');
     ids.add(row.id);
-    return { id: row.id, insumoId: row.insumoId, insumoNome: row.insumoNome, insumoUnidade: row.insumoUnidade, quantidade: numero(row.quantidadeUsada)! };
+    return { id: row.id, insumoId: row.insumoId, insumoNome: row.insumoNome, insumoUnidade: row.insumoUnidade, quantidade: numero(row.quantidadeUsada)!, custo: numero(row.custoUnitario) };
   });
 }
 function lerInsumos(raw: unknown): Insumo[] {
@@ -89,6 +90,13 @@ function Ficha({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [remover, setRemover] = useState<Vinculo | null>(null);
   const [feedback, setFeedback] = useState('');
+  const [custoPanel, setCustoPanel] = useState<{ item: Vinculo; atual: number | null } | null>(null);
+  const [custoTexto, setCustoTexto] = useState('');
+  const [custoErro, setCustoErro] = useState('');
+  const [outrosPratos, setOutrosPratos] = useState<{ id: string; nome: string }[] | null>(null);
+  const [aplicarOutros, setAplicarOutros] = useState(false);
+  const [buscandoOutros, setBuscandoOutros] = useState(false);
+  const [marcados, setMarcados] = useState<string[]>([]);
   const active = useRef(false);
   const version = useRef(0);
   const mutation = useRef(false);
@@ -107,7 +115,7 @@ function Ficha({ id }: { id: string }) {
       try {
         if (insumos.status !== 'fulfilled') throw new Error();
         next.insumos = lerInsumos(insumos.value);
-      } catch { next.aviso = 'Não foi possível carregar os insumos do estoque. Custos e margem indisponíveis. Tente atualizar.'; }
+      } catch { next.aviso = 'Não foi possível carregar os insumos do estoque. Custos sem valor próprio na ficha ficam indisponíveis. Tente atualizar.'; }
       setDados(next);
     } catch {
       if (active.current && request === version.current) { setDados(null); setError('Não foi possível carregar a ficha técnica. Tente novamente.'); }
@@ -115,18 +123,19 @@ function Ficha({ id }: { id: string }) {
   }, [id, endpoint]);
   useFocusEffect(useCallback(() => {
     active.current = true; void load();
-    return () => { active.current = false; version.current++; setPanel(null); setRemover(null); };
+    return () => { active.current = false; version.current++; setPanel(null); setRemover(null); setCustoPanel(null); };
   }, [load]));
 
   const map = new Map(dados?.insumos.map(i => [i.id, i]));
   const used = new Set(dados?.itens.map(i => i.insumoId));
   const available = dados?.insumos.filter(i => i.ativo && !used.has(i.id)) ?? [];
   const selected = panel?.item ? { id: panel.item.insumoId, nome: panel.item.insumoNome, unidade: panel.item.insumoUnidade } : available.find(i => i.id === selectedId);
-  const missing = dados?.itens.some(i => map.get(i.insumoId)?.custo == null) ?? false;
-  const zero = dados?.itens.filter(i => map.get(i.insumoId)?.custo === 0).length ?? 0;
-  const total = dados?.itens.reduce((sum, i) => sum + i.quantidade * (map.get(i.insumoId)?.custo ?? 0), 0) ?? 0;
+  const custoDe = (i: Vinculo) => i.custo ?? map.get(i.insumoId)?.custo ?? null;
+  const missing = dados?.itens.some(i => custoDe(i) == null) ?? false;
+  const zero = dados?.itens.filter(i => custoDe(i) === 0).length ?? 0;
+  const total = dados?.itens.reduce((sum, i) => sum + i.quantidade * (custoDe(i) ?? 0), 0) ?? 0;
   const hasItems = !!dados?.itens.length;
-  const costKnown = !dados?.aviso && !missing;
+  const costKnown = !missing;
   const margin = dados ? dados.prato.preco - total : 0;
   const openPanel = (item: Vinculo | null) => {
     if (mutation.current || loading) return;
@@ -143,6 +152,54 @@ function Ficha({ id }: { id: string }) {
       else await apiPost(endpoint, { insumo_id: selected.id, quantidade: quantity });
       if (active.current) { setPanel(null); setFeedback('Ficha técnica salva.'); await load(); }
     } catch (e) { if (active.current) setFormError(erroApi(e, 'Não foi possível salvar o insumo.')); }
+    finally { mutation.current = false; if (active.current) setBusy(false); }
+  };
+  const openCusto = (item: Vinculo) => {
+    if (mutation.current || loading) return;
+    const atual = custoDe(item);
+    setCustoPanel({ item, atual }); setCustoTexto(atual == null ? '' : centavosParaTexto(Math.round(atual * 100)));
+    setCustoErro(''); setOutrosPratos(null); setAplicarOutros(false); setMarcados([]); setFeedback('');
+  };
+  const alternarOutros = async () => {
+    if (!custoPanel || busy || buscandoOutros) return;
+    if (aplicarOutros) { setAplicarOutros(false); return; }
+    setAplicarOutros(true); setCustoErro('');
+    if (outrosPratos !== null) return;
+    setBuscandoOutros(true);
+    try {
+      const lista = await apiGet<unknown>(`/api/insumos/${encodeURIComponent(custoPanel.item.insumoId)}/pratos`);
+      if (!Array.isArray(lista)) throw new Error();
+      if (!active.current) return;
+      setOutrosPratos(lista.filter(p => object(p) && typeof p.id === 'string' && p.id !== id).map(p => ({ id: String((p as Record<string, unknown>).id), nome: String((p as Record<string, unknown>).nome ?? 'Prato sem nome') })));
+    } catch (e) { if (active.current) { setAplicarOutros(false); setCustoErro(erroApi(e, 'Não foi possível buscar os outros pratos que usam este insumo.')); } }
+    finally { if (active.current) setBuscandoOutros(false); }
+  };
+  const alternarMarcado = (pid: string) => setMarcados(m => m.includes(pid) ? m.filter(x => x !== pid) : [...m, pid]);
+  const saveCusto = async () => {
+    if (mutation.current || !custoPanel) return;
+    // Campo vazio representa zero no CampoMoeda: salva custo R$ 0,00
+    const valor = custoTexto.trim().replace(',', '.') || '0';
+    if (valor.startsWith('-')) { setCustoErro('O custo não pode ser negativo.'); return; }
+    if (!/^\d+(\.\d{1,2})?$/.test(valor)) { setCustoErro('Informe um custo válido em reais, com no máximo 2 casas decimais.'); return; }
+    const custo = (textoParaCentavos(valor) / 100).toFixed(2);
+    const insumoId = custoPanel.item.insumoId;
+    const outros = aplicarOutros && outrosPratos ? marcados.filter(m => outrosPratos.some(p => p.id === m)) : [];
+    mutation.current = true; setBusy(true); setCustoErro('');
+    let esteAlterado = false;
+    try {
+      await apiPut(`${endpoint}/${encodeURIComponent(insumoId)}/custo`, { custo });
+      esteAlterado = true;
+      if (outros.length > 0) await apiPost('/api/estoque/ficha-tecnica/aplicar-custo', { insumo_id: insumoId, prato_ids: outros, custo });
+      if (active.current) { setCustoPanel(null); setOutrosPratos(null); setFeedback(outros.length > 0 ? `Custo atualizado neste prato e em ${outros.length} ${outros.length === 1 ? 'outro prato' : 'outros pratos'}.` : 'Custo atualizado neste prato.'); await load(); }
+    } catch (e) {
+      if (active.current) {
+        if (esteAlterado) {
+          setCustoErro(`${erroApi(e, 'Não foi possível aplicar o custo aos outros pratos.')} O custo deste prato foi alterado, mas os outros pratos não foram alterados.`);
+          setCustoPanel(c => c ? { ...c, atual: Number(custo) } : c);
+          void load();
+        } else setCustoErro(erroApi(e, 'Não foi possível salvar o custo do insumo.'));
+      }
+    }
     finally { mutation.current = false; if (active.current) setBusy(false); }
   };
   const remove = async () => {
@@ -172,7 +229,7 @@ function Ficha({ id }: { id: string }) {
         {!!dados.aviso && <Text accessibilityRole="alert" style={[styles.body, { color: colors.warning }]}>{dados.aviso}</Text>}
         {!hasItems && <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={text}>Este prato ainda não tem ficha técnica.</Text></View>}
         {dados.itens.map(item => {
-          const cost = map.get(item.insumoId)?.custo;
+          const cost = custoDe(item);
           return <View key={item.id} style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <AnimatedPressable accessibilityRole="button" accessibilityLabel={`Alterar quantidade de ${item.insumoNome}`} disabled={busy} onPress={() => openPanel(item)} style={{ gap: 6, paddingVertical: 4 }}>
               <Text style={[styles.bold, { color: colors.text }]}>{item.insumoNome}</Text>
@@ -181,6 +238,7 @@ function Ficha({ id }: { id: string }) {
               <View style={styles.row}><Text style={muted}>Custo da linha</Text><Text style={[styles.bold, { color: colors.text }]}>{cost == null ? '—' : formatCurrency(item.quantidade * cost)}</Text></View>
               <Text style={[styles.body, { color: colors.primary }]}>Alterar quantidade</Text>
             </AnimatedPressable>
+            <AnimatedPressable accessibilityRole="button" accessibilityLabel={`Alterar custo de ${item.insumoNome}`} disabled={busy} onPress={() => openCusto(item)} style={[styles.remove, { borderTopColor: colors.border }]}><Ionicons name="cash-outline" size={18} color={colors.primary} /><Text style={[styles.body, { color: colors.primary }]}>Alterar custo</Text></AnimatedPressable>
             <AnimatedPressable accessibilityRole="button" accessibilityLabel={`Remover ${item.insumoNome} da ficha técnica`} disabled={busy} onPress={() => setRemover(item)} style={[styles.remove, { borderTopColor: colors.border }]}><Ionicons name="trash-outline" size={18} color={colors.danger} /><Text style={[styles.body, { color: colors.danger }]}>Remover insumo</Text></AnimatedPressable>
           </View>;
         })}
@@ -194,7 +252,7 @@ function Ficha({ id }: { id: string }) {
       <View style={styles.row}><Text style={[styles.bold, { color: colors.text }]}>Margem</Text><Text style={[styles.bold, { color: colors.text, flexShrink: 1, textAlign: 'right' }]}>{!hasItems ? 'Sem custo calculado' : !costKnown ? 'Indisponível' : `${formatCurrency(margin)} · ${dados.prato.preco === 0 ? '—' : `${(margin / dados.prato.preco * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}`}</Text></View>
       {zero > 0 && <Text accessibilityRole="alert" style={[styles.note, { color: colors.warning }]}>{zero} insumo(s) sem custo cadastrado. A margem pode estar maior do que a real.</Text>}
       {missing && !dados.aviso && <Text style={[styles.note, { color: colors.warning }]}>Há insumos com custo indisponível. Atualize o cadastro no Estoque.</Text>}
-      <Text style={[styles.note, { color: colors.textSecondary }]}>Custo calculado com o custo atual dos insumos. Não guarda histórico.</Text>
+      <Text style={[styles.note, { color: colors.textSecondary }]}>Custo calculado com o custo desta ficha. O histórico de custos desta ficha é guardado.</Text>
     </View>}
     <Modal visible={!!panel} transparent animationType="slide" onRequestClose={() => { if (!busy) setPanel(null); }} statusBarTranslucent navigationBarTranslucent>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}>
@@ -219,6 +277,40 @@ function Ficha({ id }: { id: string }) {
             {selected && <><Text style={[styles.bold, { color: colors.text }]}>Quantidade</Text><View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}><TextInput accessibilityLabel={`Quantidade em ${selected.unidade}`} value={qtd} onChangeText={setQtd} keyboardType="decimal-pad" placeholder="0,000" placeholderTextColor={colors.textSecondary} style={[input, { flex: 1 }]} editable={!busy} maxLength={30} /><Text style={text}>{selected.unidade}</Text></View><Text style={muted}>Quantidade na mesma unidade do insumo (por exemplo, {selected.unidade})</Text></>}
             {!!formError && <Text accessibilityRole="alert" style={[styles.body, { color: colors.danger }]}>{formError}</Text>}
           </View>
+        </View>
+      </TelaComTeclado>
+      </View>
+    </Modal>
+    <Modal visible={!!custoPanel} transparent animationType="slide" onRequestClose={() => { if (!busy) setCustoPanel(null); }} statusBarTranslucent navigationBarTranslucent>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}>
+      <TelaComTeclado
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
+        rodapeStyle={{ backgroundColor: colors.surface, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 20), gap: 12 }}
+        rodape={<>
+          {busy ? <ActivityIndicator color={colors.primary} /> : button('Salvar', () => { void saveCusto(); })}
+          <AnimatedPressable accessibilityRole="button" accessibilityLabel="Cancelar" disabled={busy} onPress={() => setCustoPanel(null)} style={styles.button}><Text style={muted}>Cancelar</Text></AnimatedPressable>
+        </>}
+      >
+        <View accessibilityViewIsModal style={[styles.panel, { backgroundColor: colors.surface, paddingBottom: 12 }]}>
+          <View style={styles.row}><Text style={[styles.title, { color: colors.text }]}>Alterar custo</Text><AnimatedPressable accessibilityRole="button" accessibilityLabel="Fechar painel" disabled={busy} onPress={() => setCustoPanel(null)} style={styles.back}><Ionicons name="close" size={24} color={colors.text} /></AnimatedPressable></View>
+          {custoPanel && <View style={{ gap: 12 }}>
+            <Text style={[styles.bold, { color: colors.text }]}>{custoPanel.item.insumoNome}</Text>
+            <Text style={muted}>Unidade: {custoPanel.item.insumoUnidade}</Text>
+            <Text style={muted}>Custo atual desta ficha: {custoPanel.atual == null ? 'indisponível' : `${formatCurrency(custoPanel.atual)} por ${custoPanel.item.insumoUnidade}`}</Text>
+            <Text style={[styles.bold, { color: colors.text }]}>Novo custo (R$)</Text>
+            <CampoMoeda accessibilityLabel={`Novo custo por ${custoPanel.item.insumoUnidade}`} value={custoTexto} onChangeText={t => { setCustoTexto(t); setCustoErro(''); }} placeholder="0,00" placeholderTextColor={colors.textSecondary} style={input} editable={!busy} />
+            <Text style={muted}>Este custo vale somente para este prato.</Text>
+            <AnimatedPressable accessibilityRole="checkbox" accessibilityState={{ checked: aplicarOutros }} accessibilityLabel="Aplicar também a outros pratos" disabled={busy} onPress={() => { void alternarOutros(); }} style={styles.row}>
+              <Text style={text}>Aplicar também a outros pratos</Text><Ionicons name={aplicarOutros ? 'checkbox' : 'square-outline'} size={24} color={colors.primary} />
+            </AnimatedPressable>
+            {aplicarOutros && (buscandoOutros ? <ActivityIndicator color={colors.primary} /> : outrosPratos && (outrosPratos.length === 0 ? <Text style={muted}>Nenhum outro prato usa este insumo.</Text> : <View style={{ gap: 4 }}>
+              <AnimatedPressable accessibilityRole="button" accessibilityLabel="Selecionar todos" disabled={busy} onPress={() => setMarcados(marcados.length === outrosPratos.length ? [] : outrosPratos.map(p => p.id))} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={[styles.body, { color: colors.primary }]}>{marcados.length === outrosPratos.length ? 'Desmarcar todos' : 'Selecionar todos'}</Text></AnimatedPressable>
+              <ScrollView nestedScrollEnabled style={{ maxHeight: 180 }} keyboardShouldPersistTaps="handled">
+                {outrosPratos.map(p => <AnimatedPressable key={p.id} accessibilityRole="checkbox" accessibilityState={{ checked: marcados.includes(p.id) }} accessibilityLabel={p.nome} disabled={busy} onPress={() => alternarMarcado(p.id)} style={[styles.option, { borderColor: colors.border }]}><Text style={[text, { flexShrink: 1 }]}>{p.nome}</Text><Ionicons name={marcados.includes(p.id) ? 'checkbox' : 'square-outline'} size={24} color={colors.primary} /></AnimatedPressable>)}
+              </ScrollView>
+            </View>))}
+            {!!custoErro && <Text accessibilityRole="alert" style={[styles.body, { color: colors.danger }]}>{custoErro}</Text>}
+          </View>}
         </View>
       </TelaComTeclado>
       </View>

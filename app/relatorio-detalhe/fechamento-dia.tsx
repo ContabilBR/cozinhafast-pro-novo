@@ -9,6 +9,7 @@ import {
 import { useColors } from '@/hooks/useColors';
 import { formatCurrency } from '@/utils/helpers';
 import { MOTIVOS_DESCONTO } from '@/utils/desconto';
+import { ROTULO_FORMA } from '@/utils/formasPagamento';
 import { ExportarFechamentoSheet } from '@/components/ExportarFechamentoSheet';
 import type { Periodo } from '@/utils/exportacao/definicao';
 import { carregarContexto } from '@/utils/exportacao/exportar';
@@ -32,7 +33,7 @@ interface FechamentoDia {
   descontos: BlocoDesconto;
   cortesias: BlocoDesconto;
   pagamentos: {
-    formas: { dinheiro: Forma; pix: Forma; cartao_debito: Forma; cartao_credito: Forma };
+    formas: { dinheiro: Forma; pix: Forma; cartao_debito: Forma; cartao_credito: Forma; vale_refeicao?: Forma };
     total_liquido: number; dinheiro_em_caixa: number;
     conciliacao: {
       comandas_pago_menor: number; valor_faltante: number;
@@ -51,11 +52,13 @@ interface FechamentoDia {
   };
 }
 const FORMAS = [
-  { key: 'dinheiro', label: 'Dinheiro' },
-  { key: 'pix', label: 'Pix' },
-  { key: 'cartao_debito', label: 'Cartão de débito' },
-  { key: 'cartao_credito', label: 'Cartão de crédito' },
+  { key: 'dinheiro', label: ROTULO_FORMA.dinheiro },
+  { key: 'pix', label: ROTULO_FORMA.pix },
+  { key: 'cartao_debito', label: ROTULO_FORMA.cartao_debito },
+  { key: 'vale_refeicao', label: ROTULO_FORMA.vale_refeicao },
+  { key: 'cartao_credito', label: ROTULO_FORMA.cartao_credito },
 ] as const;
+const FORMA_ZERO: Forma = { quantidade: 0, valor_entregue: 0, troco: 0, valor_liquido: 0 };
 
 function hojeNoAparelho() {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -129,7 +132,8 @@ export default function FechamentoDiaScreen() {
       })
       && !!value.pagamentos && FORMAS.every(({ key }) => {
         const forma = value.pagamentos.formas?.[key];
-        return !!forma && [forma.quantidade, forma.valor_liquido, forma.troco].every(number);
+        if (key === 'vale_refeicao' && forma === undefined) return true;
+        return !!forma &&[forma.quantidade, forma.valor_liquido, forma.troco].every(number);
       })
       && [value.pagamentos.total_liquido, value.pagamentos.dinheiro_em_caixa,
         value.pagamentos.comandas_sem_pagamento, value.pagamentos.conciliacao?.comandas_pago_menor,
@@ -223,7 +227,7 @@ export default function FechamentoDiaScreen() {
       <ReportCard>
         <ReportTitle>Formas de pagamento</ReportTitle>
         {FORMAS.map(({ key, label }) => {
-          const forma = data.pagamentos.formas[key];
+          const forma = data.pagamentos.formas[key] ?? FORMA_ZERO;
           return <Linha key={key} label={label} value={formatCurrency(forma.valor_liquido)}
             note={`${contagem(forma.quantidade, 'pagamento', 'pagamentos')} · Valor líquido${key === 'dinheiro' ? ` · Troco devolvido: ${formatCurrency(forma.troco)}` : ''}`} />;
         })}

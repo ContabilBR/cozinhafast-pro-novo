@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
-import { printBluetooth, RECEIPT_COLUMNS, RECEIPT_WIDTH_MM } from '@/utils/printer';
+import { getNetworkPrinterConfig, printBluetooth, printNetworkDetailed, RECEIPT_COLUMNS, RECEIPT_WIDTH_MM, type PaperProfile } from '@/utils/printer';
+import { imprimirNaStone } from '@/utils/impressaoStone';
 
-type Request = { text: string; title: string };
+type Request = { text: string; title: string; perfil?: PaperProfile; usarMaquininhaStone?: boolean; conteudoStone?: StoneItens };
+type StoneItens = Parameters<typeof imprimirNaStone>[0] & object;
 type Props = { request: Request; onClose: (printed: boolean) => void };
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Não foi possível imprimir. Tente novamente.';
 
@@ -12,22 +14,25 @@ function ReceiptPreview({ request, onClose }: Props) {
   const colors = useColors();
   // The snapshot shown here is also the exact Bluetooth payload. Do not trim,
   // reformat, wrap or regenerate it when the user confirms printing.
-  const { text, title } = request;
+  const { text, title, perfil } = request;
+  const baseColumns = perfil?.columns ?? RECEIPT_COLUMNS;
+  const usarStone = !!request.usarMaquininhaStone;
   const lines = text.split('\n');
-  const columns = lines.reduce((max, line) => Math.max(max, Array.from(line).length), RECEIPT_COLUMNS);
+  const columns = lines.reduce((max, line) => Math.max(max, Array.from(line).length), baseColumns);
   const [paperWidth, setPaperWidth] = useState(0);
   // ReceiptMono is bundled DejaVu Sans Mono (advance 0.60205 em). A small
   // allowance prevents subpixel rounding from clipping the final column.
   // Extra-long original lines fit too, without changing the restaurant header.
-  const fontSize = paperWidth > 0 ? (paperWidth - 1) / (columns * 0.61) : 1;
+  const fontSize = paperWidth > 0 ? (paperWidth - 1) / (columns * 0.63) : 1;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const deviceFallback = () => new Promise<'retry' | 'device' | 'cancel'>(resolve => {
-    Alert.alert('Impressora não disponível', 'Não foi possível imprimir via Bluetooth. O que deseja fazer?', [
+  const deviceFallback = (motivoRede?: string) => new Promise<'retry' | 'device' | 'cancel'>(resolve => {
+    const aviso = motivoRede ? `Impressora de rede: ${motivoRede}\n\n` : '';
+    Alert.alert('Impressora não disponível', `${aviso}Não foi possível imprimir via Bluetooth. O que deseja fazer?`, [
       { text: 'Tentar novamente', onPress: () => resolve('retry') },
       { text: 'Imprimir pelo aparelho', onPress: () => resolve('device') },
       { text: 'Cancelar', style: 'cancel', onPress: () => resolve('cancel') },
@@ -40,16 +45,51 @@ function ReceiptPreview({ request, onClose }: Props) {
       // Load PDF/system-print code only after an explicit print confirmation.
       if (Platform.OS === 'web') {
         const { printReceiptTextOnDevice } = await import('@/utils/receiptPdf');
-        await printReceiptTextOnDevice(text);
+        await printReceiptTextOnDevice(text, perfil);
         return;
       }
+      if (usarStone && Platform.OS === 'android') {
+        while (alive.current) {
+          const r = await imprimirNaStone(request.conteudoStone ?? text);
+          if (r.tipo === 'impresso') { onClose(true); return; }
+          if (r.tipo === 'indisponivel') break;
+          if (!alive.current) return;
+          if (r.tipo === 'erro') {
+            const c = await new Promise<'retry' | 'cancel'>(resolve => {
+              Alert.alert('Impressora da maquininha', r.mensagem, [
+                { text: 'Tentar novamente', onPress: () => resolve('retry') },
+                { text: 'Cancelar', style: 'cancel', onPress: () => resolve('cancel') },
+              ], { cancelable: true, onDismiss: () => resolve('cancel') });
+            });
+            if (c === 'cancel' || !alive.current) return;
+          } else {
+            const c = await new Promise<'done' | 'retry' | 'cancel'>(resolve => {
+              Alert.alert('Impressora da maquininha', 'Não recebemos a confirmação da maquininha. Confira se o cupom saiu.', [
+                { text: 'Saiu, fechar', onPress: () => resolve('done') },
+                { text: 'Tentar novamente', onPress: () => resolve('retry') },
+                { text: 'Cancelar', style: 'cancel', onPress: () => resolve('cancel') },
+              ], { cancelable: true, onDismiss: () => resolve('cancel') });
+            });
+            if (c === 'done') { onClose(true); return; }
+            if (c === 'cancel' || !alive.current) return;
+          }
+        }
+      }
+      // Impressora de rede configurada (so Android): tenta primeiro; se falhar segue para o Bluetooth.
+      let motivoRede: string | undefined;
+      if (Platform.OS === 'android' && (await getNetworkPrinterConfig()).ip) {
+        const r = await printNetworkDetailed(text, perfil);
+        if (r.ok) { onClose(true); return; }
+        motivoRede = r.motivo;
+        if (!alive.current) return;
+      }
       while (alive.current) {
-        if (await printBluetooth(text)) { onClose(true); return; }
-        const choice = await deviceFallback();
+        if (await printBluetooth(text, perfil)) { onClose(true); return; }
+        const choice = await deviceFallback(motivoRede);
         if (choice === 'cancel' || !alive.current) return;
         if (choice === 'device') {
           const { printReceiptTextOnDevice } = await import('@/utils/receiptPdf');
-          await printReceiptTextOnDevice(text);
+          await printReceiptTextOnDevice(text, perfil);
           return;
         }
       }
@@ -62,7 +102,7 @@ function ReceiptPreview({ request, onClose }: Props) {
     <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>Pré-visualização da impressão</Text>
-        <Text style={{ color: colors.textSecondary }}>{title} · {RECEIPT_WIDTH_MM} mm · {RECEIPT_COLUMNS} colunas</Text>
+        <Text style={{ color: colors.textSecondary }}>{title} · {perfil?.widthMm ?? RECEIPT_WIDTH_MM} mm · {baseColumns} colunas</Text>
         <Text style={{ color: colors.textSecondary }}>Confira a via antes de imprimir.</Text>
       </View>
       <ScrollView style={styles.document} contentContainerStyle={styles.roll}>
@@ -70,7 +110,7 @@ function ReceiptPreview({ request, onClose }: Props) {
           <View onLayout={event => setPaperWidth(event.nativeEvent.layout.width)}>
             {paperWidth > 0 && lines.map((line, index) => <Text key={index} allowFontScaling={false}
               numberOfLines={1} ellipsizeMode="clip"
-              style={[styles.receiptText, { fontSize, lineHeight: fontSize * 1.35 }]}>{line || ' '}</Text>)}
+              style={[styles.receiptText, { fontSize, lineHeight: fontSize * 1.35 }]}>{line ? line.replace(/ /g, '\u00a0') : ' '}</Text>)}
           </View>
         </View>
       </ScrollView>
@@ -92,9 +132,9 @@ function ReceiptPreview({ request, onClose }: Props) {
 export function useReceiptPreview() {
   const [request, setRequest] = useState<Request | null>(null);
   const resolve = useRef<((printed: boolean) => void) | null>(null);
-  const previewReceipt = useCallback((text: string, title: string): Promise<boolean> => {
+  const previewReceipt = useCallback((text: string, title: string, options?: { usarMaquininhaStone?: boolean; conteudoStone?: StoneItens; perfil?: PaperProfile }): Promise<boolean> => {
     if (resolve.current) return Promise.resolve(false);
-    return new Promise(done => { resolve.current = done; setRequest({ text, title }); });
+    return new Promise(done => { resolve.current = done; setRequest({ text, title, perfil: options?.perfil, usarMaquininhaStone: options?.usarMaquininhaStone ?? false, conteudoStone: options?.conteudoStone }); });
   }, []);
   const close = useCallback((printed: boolean) => {
     const done = resolve.current; resolve.current = null; setRequest(null); done?.(printed);
