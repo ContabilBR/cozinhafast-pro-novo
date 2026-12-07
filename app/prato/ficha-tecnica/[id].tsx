@@ -177,8 +177,8 @@ function Ficha({ id }: { id: string }) {
   const alternarMarcado = (pid: string) => setMarcados(m => m.includes(pid) ? m.filter(x => x !== pid) : [...m, pid]);
   const saveCusto = async () => {
     if (mutation.current || !custoPanel) return;
-    const valor = custoTexto.trim().replace(',', '.');
-    if (!valor) { setCustoErro('Informe o custo do insumo.'); return; }
+    // Campo vazio representa zero no CampoMoeda: salva custo R$ 0,00
+    const valor = custoTexto.trim().replace(',', '.') || '0';
     if (valor.startsWith('-')) { setCustoErro('O custo não pode ser negativo.'); return; }
     if (!/^\d+(\.\d{1,2})?$/.test(valor)) { setCustoErro('Informe um custo válido em reais, com no máximo 2 casas decimais.'); return; }
     const custo = (textoParaCentavos(valor) / 100).toFixed(2);
