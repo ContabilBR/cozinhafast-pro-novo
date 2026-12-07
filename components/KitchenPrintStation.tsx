@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { numeroPedidoTexto } from "@/utils/numeroPedido";
 import { AppState, Platform } from "react-native";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRealtime, type RealtimeEvent } from "@/hooks/useRealtime";
@@ -30,6 +31,7 @@ type ComandaPendente = {
   rotulo: string | null;
   garcom_nome: string | null;
   numero_comanda: string;
+  numero_pedido_exibicao?: string | null;
   cliente_nome: string | null;
   itens_novos: ItemNovo[];
   cancelamentos: ItemCancelado[];
@@ -44,7 +46,7 @@ function montarTickets(comandas: ComandaPendente[]): Ticket[] {
       tipo: (c.tipo === "delivery" ? "delivery" : "mesa") as "mesa" | "delivery",
       mesaNumero: c.mesa_numero,
       rotulo: c.rotulo,
-      numeroComanda: c.numero_comanda,
+      numeroComanda: numeroPedidoTexto(c),
       clienteNome: c.cliente_nome,
       garcomNome: c.garcom_nome,
     };

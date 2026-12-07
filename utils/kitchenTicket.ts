@@ -15,7 +15,7 @@ export type KitchenTicketData = {
   tipo: "mesa" | "delivery";
   mesaNumero?: number | string | null;
   rotulo?: string | null;
-  numeroComanda?: string | null; // numero do pedido (delivery)
+  numeroComanda?: string | null; // numero do pedido (mesa e delivery)
   clienteNome?: string | null;
   garcomNome?: string | null;
   lancadoEm?: Date | string | number | null; // hora do lancamento
@@ -80,15 +80,15 @@ function cabecalho(data: KitchenTicketData, kind: KitchenTicketKind, profile: Pa
 
   // Titulo da comanda em altura dupla (as 48 colunas continuam valendo)
   let titulo: string;
+  const numPedido = sanitizeKitchenText(data.numeroComanda).replace(/^#+\s*/, "");
+  const numTxt = numPedido ? "#" + numPedido : "";
   if (data.tipo === "delivery") {
-    const num = sanitizeKitchenText(data.numeroComanda);
     const cli = sanitizeKitchenText(data.clienteNome);
-    titulo = ["DELIVERY", num, cli].filter(Boolean).join(" ");
+    titulo = ["DELIVERY", numTxt, cli].filter(Boolean).join(" ");
   } else {
     const rot = sanitizeKitchenText(data.rotulo);
     const num = data.mesaNumero !== null && data.mesaNumero !== undefined && String(data.mesaNumero) !== "" ? sanitizeKitchenText(data.mesaNumero) : "";
-    titulo = "MESA " + (rot || num);
-    titulo = titulo.trim();
+    titulo = ["MESA " + (rot || num), numTxt].join(" ").trim();
   }
   for (const l of wrapKitchenText(titulo, cols)) out.push(linhaEsq(TALL(l)));
 

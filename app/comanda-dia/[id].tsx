@@ -8,6 +8,7 @@ import { apiGet } from '@/utils/api';
 import { formatCurrency } from '@/utils/helpers';
 import { MOTIVOS_CANCELAMENTO } from '@/utils/cancelamento';
 import { rotuloForma } from '@/utils/formasPagamento';
+import { numeroPedidoCurto } from '@/utils/numeroPedido';
 
 type StatusComanda = 'aberta' | 'fechada' | 'cancelada';
 
@@ -47,6 +48,7 @@ interface ComandaDia {
   id: string;
   origem: 'viva' | 'historico';
   mesa_numero: number | null;
+  numero_pedido_exibicao?: string | null;
   rotulo: string | null;
   garcom_nome: string | null;
   fechado_por_nome: string | null;
@@ -175,7 +177,7 @@ export default function ComandaDiaScreen() {
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
           <View style={{ flexShrink: 1, alignItems: 'flex-end' }}>
             <Text style={{ fontFamily: 'Outfit_700Bold', fontSize: 18, color: COLORS.text }}>
-              Mesa {dados.mesa_numero ?? '—'}
+              Mesa {dados.mesa_numero ?? '—'} {numeroPedidoCurto(dados)}
             </Text>
             {!!dados.rotulo && (
               <Text numberOfLines={1} style={{ fontFamily: 'Outfit_400Regular', fontSize: 13, color: COLORS.textSecondary }}>

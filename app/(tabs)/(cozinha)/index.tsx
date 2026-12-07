@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { numeroPedidoTexto } from "@/utils/numeroPedido";
 import {
   View,
   Text,
@@ -62,6 +63,7 @@ interface ComandaPedido {
 interface Comanda {
   id: string;
   numero_comanda: string;
+  numero_pedido_exibicao?: string | null;
   mesa_numero: number;
   created_at: string;
   garcom_nome: string;
@@ -186,7 +188,7 @@ function KitchenTicketCard({
   );
   const urgentBannerText = urgentBannerParts.length > 0 ? "Atrasado: " + urgentBannerParts.join(", ") : "";
 
-  const comandaCode = item.id.slice(-6).toUpperCase();
+  const comandaCode = numeroPedidoTexto(item);
   const comandaLabel = "#" + comandaCode;
 
   const pendentesCount = activePedidos.filter((p) => p.status === "pendente").length;
@@ -633,7 +635,7 @@ function ComandaCard({ item, index }: { item: Comanda; index: number }) {
     setExpanded((prev) => !prev);
   };
 
-  const comandaCode = item.id.slice(-6).toUpperCase();
+  const comandaCode = numeroPedidoTexto(item);
   const comandaLabel = "#" + comandaCode;
 
   const createdDate = new Date(item.created_at);

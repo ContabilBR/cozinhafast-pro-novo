@@ -23,11 +23,13 @@ import { formatCurrency, formatRelativeTime } from "@/utils/helpers";
 import { useAuth } from "@/contexts/AuthContext";
 import { hojeNoAparelho, deslocarDias } from "@/utils/exportacao/periodo";
 import { Plus, Clock, ShoppingBag } from "lucide-react-native";
+import { numeroPedidoCurto } from "@/utils/numeroPedido";
 
 interface ApiComanda {
   id: string;
   mesa_id?: string;
   mesa_numero: number;
+  numero_pedido_exibicao?: string | null;
   mesa_capacidade?: number;
   rotulo?: string | null;
   status: string;
@@ -111,6 +113,7 @@ function ComandaCard({ comanda, onPress, index }: { comanda: ApiComanda; onPress
             <View>
               <Text style={{ fontFamily: "Outfit_700Bold", fontSize: 17, color: COLORS.text }}>
                 Mesa {mesaNum}
+                <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 14, color: COLORS.textSecondary }}>{`  ${numeroPedidoCurto(comanda)}`}</Text>
               </Text>
               {typeof comanda.rotulo === "string" && comanda.rotulo.trim().length > 0 ? (
                 <Text
@@ -160,6 +163,7 @@ function ComandaCard({ comanda, onPress, index }: { comanda: ApiComanda; onPress
 interface ComandaDiaItem {
   id: string;
   mesa_numero: number | null;
+  numero_pedido_exibicao?: string | null;
   rotulo: string | null;
   garcom_nome: string | null;
   status: string;
@@ -393,6 +397,7 @@ function ComandasPorDia({ bottomPadding }: { bottomPadding: number }) {
           <View style={{ flex: 1 }}>
             <Text style={{ fontFamily: "Outfit_700Bold", fontSize: 17, color: COLORS.text }}>
               Mesa {item.mesa_numero ?? "—"}
+              <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 14, color: COLORS.textSecondary }}>{`  ${numeroPedidoCurto(item)}`}</Text>
               {rotulo ? <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 14, color: COLORS.primary }}>{`  ${rotulo}`}</Text> : null}
             </Text>
             <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 13, color: COLORS.textSecondary, marginTop: 2 }}>

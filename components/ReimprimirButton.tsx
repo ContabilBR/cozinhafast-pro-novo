@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { Platform, Pressable, Text, View, ActivityIndicator } from "react-native";
 import { PAPER_PROFILE_80, getNetworkPrinterConfig, onPrinterConfigChanged, printNetworkDetailed } from "@/utils/printer";
+import { numeroPedidoTexto } from "@/utils/numeroPedido";
 import { buildReprintTicket, type KitchenTicketData } from "@/utils/kitchenTicket";
 
 // Botao "Reimprimir" do cartao da cozinha: so no Android com IP salvo. Nao chama o backend.
 export type ReimprimirComanda = {
   id: string;
   numero_comanda?: string;
+  numero_pedido_exibicao?: string | null;
+  rotulo?: string | null;
   mesa_numero?: number | null;
   tipo?: string;
   garcom_nome?: string | null;
@@ -47,7 +50,8 @@ export default function ReimprimirButton({ comanda }: { comanda: ReimprimirComan
       const dados: KitchenTicketData = {
         tipo: comanda.tipo === "delivery" ? "delivery" : "mesa",
         mesaNumero: comanda.mesa_numero ?? null,
-        numeroComanda: comanda.numero_comanda || String(comanda.id).slice(-8).toUpperCase(),
+        rotulo: comanda.rotulo ?? null,
+        numeroComanda: numeroPedidoTexto(comanda),
         clienteNome: comanda.entrega_cliente_nome ?? null,
         garcomNome: comanda.garcom_nome ?? null,
         lancadoEm: comanda.created_at,
