@@ -108,6 +108,22 @@ export async function getNetworkPrinterConfig(): Promise<NetworkPrinterConfig> {
   return { ip: "", port: NETWORK_PRINTER_DEFAULT_PORT };
 }
 
+// Opcao "estacao de impressao da cozinha": fica no aparelho (nao no usuario), desligada por padrao.
+const KITCHEN_STATION_KEY = "@cozinhafast/estacao_impressao_cozinha";
+
+export async function getKitchenPrintStation(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(KITCHEN_STATION_KEY)) === "1";
+  } catch (err) {
+    console.log("[printer] Falha ao ler a estacao de impressao da cozinha:", err);
+    return false;
+  }
+}
+
+export async function saveKitchenPrintStation(ligada: boolean): Promise<void> {
+  await AsyncStorage.setItem(KITCHEN_STATION_KEY, ligada ? "1" : "0");
+}
+
 export type NetworkPrintResult = { ok: boolean; motivo?: string };
 
 // Mesma impressao de printNetwork, mas devolvendo o motivo da falha para a tela de configuracao.
