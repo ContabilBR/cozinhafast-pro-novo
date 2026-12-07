@@ -9,6 +9,7 @@ import { liberarMesaSeVazia } from "../services/liberar-mesa.js";
 import { lancarItens } from "../services/lancamento-pedidos.js";
 import { subtotalDaComanda, totalDelivery, calcularTotalComandaMesa, calcularTotalComandaMesaComDesconto } from "../services/total-comanda.js";
 import { avaliarTransicao, validarEdicao } from "../services/transicao-pedidos.js";
+import { camposNumeroPedido } from "../services/numero-pedido.js";
 
 // Recalcula e grava o subtotal e o total da comanda depois de mexer num item (item cancelado fica
 // de fora). Mesma regra do cancelamento de item: delivery = subtotal + taxa de entrega (e o pagamento
@@ -95,6 +96,9 @@ export function registerOrderItemRoutes(app: App) {
                     created_at: { type: "string", format: "date-time" },
                     mesa_numero: { type: "number" },
                     comanda_status: { type: "string" },
+                    numero_pedido: { type: ["integer", "null"] },
+                    numero_pedido_exibicao: { type: "string" },
+                    numero_sequencial: { type: "integer" },
                   },
                 },
               },
@@ -154,6 +158,7 @@ export function registerOrderItemRoutes(app: App) {
             mesaNumero: schema.mesas.numero,
             comandaStatus: schema.comandas.status,
             garcomId: schema.comandas.garcomId,
+            numeroPedido: schema.comandas.numeroPedido,
           })
           .from(schema.pedidos)
           .innerJoin(schema.comandas, eq(schema.pedidos.comandaId, schema.comandas.id))
@@ -180,6 +185,8 @@ export function registerOrderItemRoutes(app: App) {
             mesa_numero: p.mesaNumero,
             comanda_status: p.comandaStatus,
             garcom_id: p.garcomId,
+            ...camposNumeroPedido({ id: p.comandaId, numeroPedido: p.numeroPedido }),
+            ...(p.numeroPedido != null ? { numero_sequencial: p.numeroPedido } : {}),
           })),
         });
       } catch (error) {

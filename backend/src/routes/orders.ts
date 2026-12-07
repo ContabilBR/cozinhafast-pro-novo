@@ -2657,6 +2657,7 @@ export function registerOrderRoutes(app: App) {
                     numero_comanda: { type: "string" },
                     numero_pedido: { type: ["integer", "null"] },
                     numero_pedido_exibicao: { type: "string" },
+                    rotulo: { type: ["string", "null"] },
                     mesa_numero: { type: "number" },
                     created_at: { type: "string", format: "date-time" },
                     garcom_id: { type: "string" },
@@ -2720,6 +2721,7 @@ export function registerOrderRoutes(app: App) {
             SELECT
               c.id,
               c.numero_pedido,
+              c.rotulo,
               c.mesa_numero,
               c.garcom_id,
               c.status,
@@ -2789,6 +2791,7 @@ export function registerOrderRoutes(app: App) {
             SELECT
               c.id,
               c.numero_pedido,
+              c.rotulo,
               c.mesa_numero,
               c.garcom_id,
               c.status,
@@ -2869,6 +2872,7 @@ export function registerOrderRoutes(app: App) {
             numero_comanda: numeroComanda,
             numero_pedido: row.numero_pedido ?? null,
             numero_pedido_exibicao: numeroComanda,
+            rotulo: row.rotulo ?? null,
             mesa_numero: row.mesa_numero ? Number(row.mesa_numero) : null,
             created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
             garcom_id: row.garcom_id || null,
