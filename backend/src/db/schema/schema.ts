@@ -164,10 +164,20 @@ export const comandas = pgTable("comandas", {
   restauranteId: text("restaurante_id").notNull().references(() => restaurante.id, { onDelete: "restrict" }),
   // Nome da comanda (modo individual). Nulo no modo "mesa".
   rotulo: text("rotulo"),
+  // Número de pedido curto e sequencial por restaurante (só para exibição; a chave continua sendo o uuid).
+  // Nulo nas comandas antigas.
+  numeroPedido: integer("numero_pedido"),
 }, (table) => ({
   idxRestauranteIdStatusClosedAt: index("idx_comandas_restaurante_id_status_closed_at").on(table.restauranteId, table.status, table.closedAt),
   idxRestauranteIdCreatedAt: index("idx_comandas_restaurante_id_created_at").on(table.restauranteId, table.createdAt),
+  uqRestauranteNumeroPedido: uniqueIndex("uq_comandas_restaurante_numero_pedido").on(table.restauranteId, table.numeroPedido).where(sql`${table.numeroPedido} IS NOT NULL`),
 }));
+
+// Contador do número de pedido: uma linha por restaurante (último número usado).
+export const contadorNumeroPedido = pgTable("contador_numero_pedido", {
+  restauranteId: text("restaurante_id").primaryKey().references(() => restaurante.id, { onDelete: "restrict" }),
+  ultimoNumero: integer("ultimo_numero").default(0).notNull(),
+});
 
 // Pedidos (Order Items)
 export const pedidos = pgTable("pedidos", {
@@ -291,8 +301,11 @@ export const comandasHistorico = pgTable("comandas_historico", {
   restauranteId: text("restaurante_id").notNull().references(() => restaurante.id, { onDelete: "restrict" }),
   // Nome da comanda (modo individual). Nulo no modo "mesa".
   rotulo: text("rotulo"),
+  // Número de pedido copiado da comanda (nulo nas antigas).
+  numeroPedido: integer("numero_pedido"),
 }, (table) => ({
   idxRestauranteIdStatusClosedAt: index("idx_comandas_historico_restaurante_id_status_closed_at").on(table.restauranteId, table.status, table.closedAt),
+  uqRestauranteNumeroPedido: uniqueIndex("uq_comandas_historico_restaurante_numero_pedido").on(table.restauranteId, table.numeroPedido).where(sql`${table.numeroPedido} IS NOT NULL`),
 }));
 
 // Pedidos Historico (Archived Order Items)

@@ -2,6 +2,7 @@ import type { FastifyRequest, FastifyReply } from "fastify";
 import { eq, desc, sql, and } from "drizzle-orm";
 import * as schema from "../db/schema/schema.js";
 import type { App } from "../index.js";
+import { camposNumeroPedido } from "../services/numero-pedido.js";
 import { requireAuth as customRequireAuth, requireTenant } from "../utils/auth.js";
 
 export function registerHistoricoRoutes(app: App) {
@@ -23,6 +24,8 @@ export function registerHistoricoRoutes(app: App) {
                 mesa_id: { type: "string", format: "uuid", nullable: true },
                 mesa_numero: { type: "integer", nullable: true },
                 rotulo: { type: "string", nullable: true },
+                numero_pedido: { type: ["integer", "null"] },
+                numero_pedido_exibicao: { type: "string" },
                 garcom_id: { type: "string", nullable: true },
                 garcom_nome: { type: "string" },
                 fechado_por_id: { type: "string", nullable: true },
@@ -73,6 +76,7 @@ export function registerHistoricoRoutes(app: App) {
             ch.mesa_id,
             ch.mesa_numero,
             ch.rotulo,
+            ch.numero_pedido,
             ch.garcom_id,
             ch.status,
             ch.total,
@@ -117,6 +121,7 @@ export function registerHistoricoRoutes(app: App) {
               mesa_id: comanda.mesa_id,
               mesa_numero: comanda.mesa_numero,
               rotulo: comanda.rotulo ?? null,
+              ...camposNumeroPedido({ id: comanda.id, numeroPedido: comanda.numero_pedido }),
               garcom_id: comanda.garcom_id,
               garcom_nome: comanda.garcom_nome || "Não informado",
               fechado_por_id: comanda.fechado_por_id || null,

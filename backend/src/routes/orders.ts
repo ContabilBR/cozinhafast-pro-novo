@@ -15,6 +15,7 @@ import { validarAutorizacaoGerente } from "../services/autorizacao-gerente.js";
 import { MOTIVOS_CANCELAMENTO, ehGestor } from "../services/cancelamento-pedido.js";
 import { compare } from "bcryptjs";
 import { increment, getCount, resetKey } from "../utils/rate-limit.js";
+import { camposNumeroPedido, formatarNumeroPedido } from "../services/numero-pedido.js";
 
 interface CreateComandaBody {
   mesaId?: string;
@@ -204,6 +205,7 @@ export function registerOrderRoutes(app: App) {
             m.numero AS mesa_numero,
             c.garcom_id,
             c.rotulo,
+            c.numero_pedido,
             c.status,
             c.created_at,
             c.closed_at,
@@ -233,7 +235,7 @@ export function registerOrderRoutes(app: App) {
         }
 
         sqlQuery = sql`${sqlQuery}
-          GROUP BY c.id, c.mesa_id, m.numero, c.garcom_id, c.rotulo, c.status, c.created_at, c.closed_at, c.desconto_valor, c.desconto_tipo, c.desconto_motivo
+          GROUP BY c.id, c.mesa_id, m.numero, c.garcom_id, c.rotulo, c.numero_pedido, c.status, c.created_at, c.closed_at, c.desconto_valor, c.desconto_tipo, c.desconto_motivo
           ORDER BY c.created_at DESC
         `;
 
@@ -248,6 +250,7 @@ export function registerOrderRoutes(app: App) {
             mesa_numero: Number(c.mesa_numero),
             garcom_id: c.garcom_id,
             rotulo: c.rotulo ?? null,
+            ...camposNumeroPedido({ id: c.id, numeroPedido: c.numero_pedido }),
             status: c.status,
             total: Number(c.total),
             created_at: c.created_at ? new Date(c.created_at).toISOString() : null,
@@ -308,6 +311,8 @@ export function registerOrderRoutes(app: App) {
                   mesa_numero: { type: "number" },
                   garcom_id: { type: "string" },
                   rotulo: { type: ["string", "null"] },
+                  numero_pedido: { type: ["integer", "null"] },
+                  numero_pedido_exibicao: { type: "string" },
                   status: { type: "string" },
                   total: { type: "string" },
                   created_at: { type: "string", format: "date-time" },
@@ -492,6 +497,7 @@ export function registerOrderRoutes(app: App) {
             mesa_numero: comanda.mesaNumero,
             garcom_id: comanda.garcomId,
             rotulo: comanda.rotulo ?? null,
+            ...camposNumeroPedido({ id: comanda.id, numeroPedido: comanda.numeroPedido }),
             status: comanda.status,
             total: comanda.total,
             created_at: comanda.createdAt ? new Date(comanda.createdAt).toISOString() : null,
@@ -524,6 +530,8 @@ export function registerOrderRoutes(app: App) {
               mesa_id: { type: "string", format: "uuid" },
               mesa_numero: { type: "number", nullable: true },
               rotulo: { type: ["string", "null"] },
+              numero_pedido: { type: ["integer", "null"] },
+              numero_pedido_exibicao: { type: "string" },
               garcom_id: { type: ["string", "null"] },
               status: { type: "string" },
               total: { type: "string" },
@@ -584,6 +592,7 @@ export function registerOrderRoutes(app: App) {
             mesaId: schema.comandas.mesaId,
             mesaNumero: schema.mesas.numero,
             rotulo: schema.comandas.rotulo,
+            numeroPedido: schema.comandas.numeroPedido,
             garcomId: schema.comandas.garcomId,
             status: schema.comandas.status,
             total: schema.comandas.total,
@@ -632,6 +641,7 @@ export function registerOrderRoutes(app: App) {
           mesa_id: c.mesaId,
           mesa_numero: c.mesaNumero,
           rotulo: c.rotulo ?? null,
+          ...camposNumeroPedido({ id: c.id, numeroPedido: c.numeroPedido }),
           garcom_id: c.garcomId,
           status: c.status,
           total: c.total,
@@ -1466,6 +1476,8 @@ export function registerOrderRoutes(app: App) {
               success: { type: "boolean" },
               mesa_numero: { type: "number" },
               rotulo: { type: "string", nullable: true },
+              numero_pedido: { type: ["integer", "null"] },
+              numero_pedido_exibicao: { type: "string" },
               subtotal: { type: "number" },
               gorjeta: { type: "number" },
               desconto_valor: { type: "number" },
@@ -1576,6 +1588,7 @@ export function registerOrderRoutes(app: App) {
           success: true,
           mesa_numero: resultado.mesaNumero,
           rotulo: resultado.rotulo ?? null,
+          ...camposNumeroPedido({ id: request.params.id, numeroPedido: resultado.numeroPedido }),
           subtotal: resultado.subtotal,
           gorjeta: resultado.gorjeta,
           desconto_valor: resultado.desconto_valor,
@@ -1623,6 +1636,8 @@ export function registerOrderRoutes(app: App) {
               id: { type: "string", format: "uuid" },
               mesa_id: { type: ["string", "null"] },
               mesa_numero: { type: ["integer", "null"] },
+              numero_pedido: { type: ["integer", "null"] },
+              numero_pedido_exibicao: { type: "string" },
               garcom_id: { type: ["string", "null"] },
               status: { type: "string" },
               total: { type: "number" },
@@ -1729,6 +1744,7 @@ export function registerOrderRoutes(app: App) {
           id: resultado.comandaId,
           mesa_id: resultado.mesaId,
           mesa_numero: resultado.mesaNumero,
+          ...camposNumeroPedido({ id: resultado.comandaId, numeroPedido: resultado.numeroPedido }),
           garcom_id: resultado.garcomId,
           status: resultado.status,
           total: resultado.total,
@@ -1993,6 +2009,8 @@ export function registerOrderRoutes(app: App) {
                   garcom_nome: { type: "string" },
                   garcom_email: { type: "string" },
                   rotulo: { type: ["string", "null"] },
+                  numero_pedido: { type: ["integer", "null"] },
+                  numero_pedido_exibicao: { type: "string" },
                   status: { type: "string" },
                   total: { type: "string" },
                   created_at: { type: "string", format: "date-time" },
@@ -2055,6 +2073,7 @@ export function registerOrderRoutes(app: App) {
             c.mesa_numero,
             c.garcom_id,
             c.rotulo,
+            c.numero_pedido,
             c.status,
             c.created_at,
             c.desconto_valor,
@@ -2068,7 +2087,7 @@ export function registerOrderRoutes(app: App) {
           LEFT JOIN usuarios us ON us.id::text = c.garcom_id
           LEFT JOIN pedidos p ON p.comanda_id = c.id
           WHERE c.mesa_id = ${mesaId} AND c.status = 'aberta'
-          GROUP BY c.id, c.mesa_id, c.mesa_numero, c.garcom_id, c.rotulo, c.status, c.created_at, c.desconto_valor, c.desconto_tipo, c.desconto_motivo, u.name, u.email, us.nome, us.email
+          GROUP BY c.id, c.mesa_id, c.mesa_numero, c.garcom_id, c.rotulo, c.numero_pedido, c.status, c.created_at, c.desconto_valor, c.desconto_tipo, c.desconto_motivo, u.name, u.email, us.nome, us.email
           ORDER BY c.created_at DESC
           LIMIT 1
         `;
@@ -2130,6 +2149,7 @@ export function registerOrderRoutes(app: App) {
             garcom_nome: comandaRow.garcom_nome,
             garcom_email: comandaRow.garcom_email,
             rotulo: comandaRow.rotulo ?? null,
+            ...camposNumeroPedido({ id: comandaId, numeroPedido: comandaRow.numero_pedido }),
             status: comandaRow.status,
             total: comandaRow.total,
             created_at: comandaRow.created_at ? new Date(comandaRow.created_at).toISOString() : null,
@@ -2194,6 +2214,8 @@ export function registerOrderRoutes(app: App) {
                     mesa_id: { type: "string", format: "uuid" },
                     mesa_numero: { type: ["number", "null"] },
                     rotulo: { type: ["string", "null"] },
+                    numero_pedido: { type: ["integer", "null"] },
+                    numero_pedido_exibicao: { type: "string" },
                     garcom_id: { type: ["string", "null"] },
                     garcom_nome: { type: "string" },
                     status: { type: "string" },
@@ -2242,6 +2264,7 @@ export function registerOrderRoutes(app: App) {
             c.mesa_id,
             c.mesa_numero,
             c.rotulo,
+            c.numero_pedido,
             c.garcom_id,
             c.status,
             c.created_at,
@@ -2256,7 +2279,7 @@ export function registerOrderRoutes(app: App) {
           LEFT JOIN usuarios us ON us.id::text = c.garcom_id
           LEFT JOIN pedidos p ON p.comanda_id = c.id
           WHERE c.mesa_id = ${mesaId} AND c.restaurante_id = ${restauranteId} AND c.status = 'aberta'
-          GROUP BY c.id, c.mesa_id, c.mesa_numero, c.rotulo, c.garcom_id, c.status, c.created_at, c.desconto_valor, c.desconto_tipo, c.desconto_motivo, u.name, us.nome
+          GROUP BY c.id, c.mesa_id, c.mesa_numero, c.rotulo, c.numero_pedido, c.garcom_id, c.status, c.created_at, c.desconto_valor, c.desconto_tipo, c.desconto_motivo, u.name, us.nome
           ORDER BY c.created_at ASC
         `)) as any;
         const linhas: any[] = Array.isArray(resultado) ? resultado : resultado?.rows ?? [];
@@ -2269,6 +2292,7 @@ export function registerOrderRoutes(app: App) {
             mesa_id: c.mesa_id,
             mesa_numero: c.mesa_numero ?? null,
             rotulo: c.rotulo ?? null,
+            ...camposNumeroPedido({ id: c.id, numeroPedido: c.numero_pedido }),
             garcom_id: c.garcom_id ?? null,
             garcom_nome: c.garcom_nome,
             status: c.status,
@@ -2339,6 +2363,8 @@ export function registerOrderRoutes(app: App) {
                     id: { type: "string", format: "uuid" },
                     status: { type: "string" },
                     rotulo: { type: "string", nullable: true },
+                    numero_pedido: { type: ["integer", "null"] },
+                    numero_pedido_exibicao: { type: "string" },
                     total: { type: "number" },
                     subtotal: { type: "number" },
                     gorjeta: { type: "number" },
@@ -2397,7 +2423,7 @@ export function registerOrderRoutes(app: App) {
         const archivedComandasResult = await (app.db as any).execute(
           sql`
             SELECT
-              ch.id, ch.mesa_id, ch.mesa_numero, ch.garcom_id, ch.status, ch.rotulo,
+              ch.id, ch.mesa_id, ch.mesa_numero, ch.garcom_id, ch.status, ch.rotulo, ch.numero_pedido,
               ch.total, ch.subtotal, ch.gorjeta,
               ch.created_at, ch.closed_at, ch.archived_at,
               COALESCE(u.name, 'Não informado') as garcom_nome
@@ -2413,7 +2439,7 @@ export function registerOrderRoutes(app: App) {
         const activeComandasResult = await (app.db as any).execute(
           sql`
             SELECT
-              c.id, c.mesa_id, c.mesa_numero, c.garcom_id, c.status, c.rotulo,
+              c.id, c.mesa_id, c.mesa_numero, c.garcom_id, c.status, c.rotulo, c.numero_pedido,
               c.total, c.subtotal, c.gorjeta,
               c.created_at, c.closed_at,
               COALESCE(u.name, 'Não informado') as garcom_nome
@@ -2515,6 +2541,7 @@ export function registerOrderRoutes(app: App) {
             id: comanda.id,
             status: comanda.status,
             rotulo: comanda.rotulo ?? null,
+            ...camposNumeroPedido({ id: comanda.id, numeroPedido: comanda.numero_pedido }),
             total: parseFloat(comanda.total || "0"),
             subtotal: parseFloat(comanda.subtotal || "0"),
             gorjeta: parseFloat(comanda.gorjeta || "0"),
@@ -2628,6 +2655,8 @@ export function registerOrderRoutes(app: App) {
                   properties: {
                     id: { type: "string", format: "uuid" },
                     numero_comanda: { type: "string" },
+                    numero_pedido: { type: ["integer", "null"] },
+                    numero_pedido_exibicao: { type: "string" },
                     mesa_numero: { type: "number" },
                     created_at: { type: "string", format: "date-time" },
                     garcom_id: { type: "string" },
@@ -2690,6 +2719,7 @@ export function registerOrderRoutes(app: App) {
           comandasQuery = sql`
             SELECT
               c.id,
+              c.numero_pedido,
               c.mesa_numero,
               c.garcom_id,
               c.status,
@@ -2758,6 +2788,7 @@ export function registerOrderRoutes(app: App) {
           comandasQuery = sql`
             SELECT
               c.id,
+              c.numero_pedido,
               c.mesa_numero,
               c.garcom_id,
               c.status,
@@ -2825,8 +2856,7 @@ export function registerOrderRoutes(app: App) {
         // Transform results to the expected format
         const comandas = comandasResult.map((row: any) => {
           // Extract last 8 characters of UUID and uppercase it (equivalent to RIGHT(c.id::text, 8))
-          const uuidStr = String(row.id);
-          const numeroComanda = uuidStr.slice(-8).toUpperCase();
+          const numeroComanda = formatarNumeroPedido(row.numero_pedido, String(row.id));
 
           // Get pedidos for this comanda
           const comandaPedidos = pedidosByComandaId.get(row.id) || [];
@@ -2837,6 +2867,8 @@ export function registerOrderRoutes(app: App) {
           return {
             id: row.id,
             numero_comanda: numeroComanda,
+            numero_pedido: row.numero_pedido ?? null,
+            numero_pedido_exibicao: numeroComanda,
             mesa_numero: row.mesa_numero ? Number(row.mesa_numero) : null,
             created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
             garcom_id: row.garcom_id || null,

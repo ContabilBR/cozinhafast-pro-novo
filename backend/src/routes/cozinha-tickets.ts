@@ -3,6 +3,7 @@ import type { FastifyRequest, FastifyReply } from "fastify";
 import type { App } from "../index.js";
 import * as schema from "../db/schema/schema.js";
 import { requireAuth as customRequireAuth, requireTenant, requireRole } from "../utils/auth.js";
+import { formatarNumeroPedido } from "../services/numero-pedido.js";
 import { ROLES_COZINHA } from "../services/transicao-pedidos.js";
 
 // Estação de impressão da cozinha: um aparelho Android do restaurante consulta o backend, imprime
@@ -167,6 +168,7 @@ export function registerCozinhaTicketsRoutes(app: App) {
             tipo: schema.comandas.tipo,
             mesaNumero: schema.comandas.mesaNumero,
             rotulo: schema.comandas.rotulo,
+            numeroPedido: schema.comandas.numeroPedido,
             garcomId: schema.comandas.garcomId,
             createdAt: schema.comandas.createdAt,
           })
@@ -210,7 +212,7 @@ export function registerCozinhaTicketsRoutes(app: App) {
               rotulo: c.rotulo ?? null,
               garcom_nome: c.garcomId ? garcomNomes.get(c.garcomId) ?? null : null,
               // Código do pedido: mesmos 8 últimos caracteres do id que a tela da cozinha mostra
-              numero_comanda: String(c.id).slice(-8).toUpperCase(),
+              numero_comanda: formatarNumeroPedido(c.numeroPedido, String(c.id)),
               cliente_nome: ehDelivery ? clientes.get(c.id) ?? null : null,
               _criadaEm: c.createdAt.getTime(),
               itens_novos: novos

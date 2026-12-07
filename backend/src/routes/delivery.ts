@@ -6,6 +6,7 @@ import * as schema from "../db/schema/schema.js";
 import { realtimeHub } from "../realtime/hub.js";
 import { obterFusoDaRequisicao } from "../utils/fuso.js";
 import { totalDelivery, subtotalDaComanda } from "../services/total-comanda.js";
+import { proximoNumeroPedido, camposNumeroPedido, formatarNumeroPedido } from "../services/numero-pedido.js";
 
 // Normaliza formas curtas enviadas pelo frontend para os valores aceitos pelo banco
 const FORMA_PAGAMENTO_MAP: Record<string, string> = {
@@ -107,8 +108,8 @@ export function registerDeliveryRoutes(app: App) {
           201: {
             type: "object",
             properties: {
-              comanda: { type: "object" },
-              entrega: { type: "object" },
+              comanda: { type: "object", additionalProperties: true },
+              entrega: { type: "object", additionalProperties: true },
             },
           },
           400: { type: "object", properties: { error: { type: "string" } } },
@@ -165,6 +166,9 @@ export function registerDeliveryRoutes(app: App) {
           const taxaEntrega = body.taxa_entrega || 0;
           const total = subtotal + taxaEntrega;
 
+          // Número do pedido (mesma transação da comanda)
+          const numeroPedido = await proximoNumeroPedido(tx, restauranteId);
+
           // Criar comanda tipo delivery (sem mesa)
           const [comanda] = await tx.insert(schema.comandas).values({
             tipo: "delivery",
@@ -175,6 +179,7 @@ export function registerDeliveryRoutes(app: App) {
             subtotal: subtotal.toString(),
             total: total.toString(),
             restauranteId,
+            numeroPedido,
           }).returning();
 
           // Inserir pedidos
@@ -257,7 +262,8 @@ export function registerDeliveryRoutes(app: App) {
           app.logger.error({ err: pubErr }, "Failed to publish delivery.criado event");
         }
 
-        return await reply.code(201).send({ comanda: result.comanda, entrega: result.entrega });
+        const camposNum = camposNumeroPedido({ id: result.comanda.id, numeroPedido: result.comanda.numeroPedido });
+        return await reply.code(201).send({ comanda: { ...result.comanda, ...camposNum }, entrega: { ...result.entrega, ...camposNum } });
       } catch (err) {
         if ((err as any)?.message?.startsWith("TROCO_INSUFICIENTE:")) {
           return await reply.code(400).send({ error: (err as any).message.replace("TROCO_INSUFICIENTE:", "").trim() });
@@ -363,8 +369,9 @@ export function registerDeliveryRoutes(app: App) {
               itens_ativos,
               itens_prontos,
               pronto_para_despachar,
+              ...camposNumeroPedido({ id: entrega.comandaId, numeroPedido: comanda?.numeroPedido }),
             },
-            comanda,
+            comanda: comanda ? { ...comanda, ...camposNumeroPedido({ id: comanda.id, numeroPedido: comanda.numeroPedido }) } : comanda,
             itens: itensRaw.map((i: any) => ({
               id: i.id,
               quantidade: i.quantidade,
@@ -569,8 +576,9 @@ export function registerDeliveryRoutes(app: App) {
             itens_prontos,
             pronto_para_despachar,
             cancelamento_info,
+            ...camposNumeroPedido({ id: entrega.comandaId, numeroPedido: comanda?.numeroPedido }),
           },
-          comanda,
+          comanda: comanda ? { ...comanda, ...camposNumeroPedido({ id: comanda.id, numeroPedido: comanda.numeroPedido }) } : comanda,
           itens: itensRaw.map((i: any) => ({
             id: i.id,
             quantidade: i.quantidade,
@@ -636,7 +644,7 @@ export function registerDeliveryRoutes(app: App) {
           200: {
             type: "object",
             properties: {
-              entrega: { type: "object" },
+              entrega: { type: "object", additionalProperties: true },
             },
           },
           400: { type: "object", properties: { error: { type: "string" } } },
@@ -725,7 +733,8 @@ export function registerDeliveryRoutes(app: App) {
           app.logger.error({ err: pubErr }, "Failed to publish delivery event");
         }
 
-        return await reply.code(200).send({ entrega: entregaAtualizada });
+        const [comandaNum] = await db.select({ numeroPedido: schema.comandas.numeroPedido }).from(schema.comandas).where(eq(schema.comandas.id, entrega.comandaId));
+        return await reply.code(200).send({ entrega: { ...entregaAtualizada, ...camposNumeroPedido({ id: entrega.comandaId, numeroPedido: comandaNum?.numeroPedido }) } });
       } catch (err) {
         app.logger.error({ error: (err as any).message }, "Erro ao atualizar status delivery");
         return await reply.code(500).send({ error: "Erro interno" });

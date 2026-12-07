@@ -756,3 +756,53 @@ export async function garantirFormaPagamentoValeRefeicao(app: App): Promise<void
     // Não lança: a subida continua
   }
 }
+
+/**
+ * Garante a estrutura do número de pedido sequencial (idempotente, só cria o que falta):
+ * a tabela contador_numero_pedido (uma linha por restaurante), a coluna numero_pedido em comandas
+ * e em comandas_historico e os índices únicos parciais (restaurante + número, só com número).
+ *
+ * Mesmos nomes da migração 20261207163057_concerned_black_crow, então as duas podem rodar em
+ * qualquer ordem. Nunca preenche número em comandas existentes, nunca apaga nem altera registros.
+ * Não lança erro: se falhar, registra o código SQLSTATE e a subida continua.
+ */
+export async function garantirNumeroPedido(app: App): Promise<void> {
+  const db = app.db as any;
+
+  try {
+    const comandos: string[] = [
+      `CREATE TABLE IF NOT EXISTS "contador_numero_pedido" (
+        "restaurante_id" text PRIMARY KEY NOT NULL,
+        "ultimo_numero" integer DEFAULT 0 NOT NULL
+      )`,
+      `DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'contador_numero_pedido_restaurante_id_restaurante_id_fk'
+          AND conrelid = 'contador_numero_pedido'::regclass
+        ) THEN
+          ALTER TABLE "contador_numero_pedido" ADD CONSTRAINT "contador_numero_pedido_restaurante_id_restaurante_id_fk" FOREIGN KEY ("restaurante_id") REFERENCES "restaurante"("id") ON DELETE restrict ON UPDATE no action;
+        END IF;
+      END $$`,
+      `ALTER TABLE "comandas" ADD COLUMN IF NOT EXISTS "numero_pedido" integer`,
+      `ALTER TABLE "comandas_historico" ADD COLUMN IF NOT EXISTS "numero_pedido" integer`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS "uq_comandas_restaurante_numero_pedido" ON "comandas" USING btree ("restaurante_id","numero_pedido") WHERE "comandas"."numero_pedido" IS NOT NULL`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS "uq_comandas_historico_restaurante_numero_pedido" ON "comandas_historico" USING btree ("restaurante_id","numero_pedido") WHERE "comandas_historico"."numero_pedido" IS NOT NULL`,
+    ];
+
+    await db.transaction(async (tx: any) => {
+      for (const comando of comandos) {
+        await tx.execute(sql.raw(comando));
+      }
+    });
+    app.logger.debug("Numero_pedido structure verified");
+  } catch (err) {
+    const sqlstate = (err as any)?.cause?.code || (err as any)?.code || "UNKNOWN";
+    app.logger.warn(
+      { codigo: sqlstate, mensagem: "Falha ao garantir a estrutura do número de pedido" },
+      "Ensure numero_pedido"
+    );
+    // Não lança: a subida continua
+  }
+}

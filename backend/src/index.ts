@@ -33,7 +33,7 @@ import { registerTransacoesTerminalRoutes } from './routes/transacoes-terminal.j
 import { registerMensagensContatoRoutes } from './routes/mensagens-contato.js';
 import { registerRenovacaoDeImagens } from './utils/imagem-assinada.js';
 import { enableSelectRetry } from './db/withRetry.js';
-import { garantirColunasDeCancelamento, garantirColunasDeModoComanda, garantirColunasContinuasDeDesconto, backfillQrTokens, garantirTabelaReservas, garantirTabelaTransacoesTerminal, garantirTabelaMensagensContato, garantirIndiceUnicoPratoInsumos, garantirFormaPagamentoValeRefeicao } from './db/ensure-schema.js';
+import { garantirColunasDeCancelamento, garantirColunasDeModoComanda, garantirColunasContinuasDeDesconto, backfillQrTokens, garantirTabelaReservas, garantirTabelaTransacoesTerminal, garantirTabelaMensagensContato, garantirIndiceUnicoPratoInsumos, garantirFormaPagamentoValeRefeicao, garantirNumeroPedido } from './db/ensure-schema.js';
 import { garantirRestauranteIdTexto } from './db/ensure-restaurante-id.js';
 import { garantirPontoInicialHistoricoCusto } from './db/historico-custo.js';
 import { garantirCustoInicialDasFichas } from './db/historico-custo-ficha.js';
@@ -134,6 +134,13 @@ try {
   await garantirFormaPagamentoValeRefeicao(app);
 } catch (error) {
   app.logger.error({ err: error }, 'Failed to ensure vale_refeicao payment form');
+}
+
+// Número de pedido sequencial: contador, colunas e índices (idempotente; só cria o que falta)
+try {
+  await garantirNumeroPedido(app);
+} catch (error) {
+  app.logger.error({ err: error }, 'Failed to ensure numero_pedido structure');
 }
 
 // Ponto inicial do histórico de custo dos insumos (idempotente; só insere o que falta)

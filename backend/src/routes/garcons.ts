@@ -6,6 +6,7 @@ import type { App } from "../index.js";
 import { randomUUID } from "crypto";
 import * as bcrypt from "bcrypt";
 import { requireAuth as customRequireAuth, requireRole, requireTenant } from "../utils/auth.js";
+import { camposNumeroPedido } from "../services/numero-pedido.js";
 import { resolveGarcomId } from "../utils/garcom.js";
 import { contaDoRestaurante } from "../utils/garcons-tenant.js";
 import { normalizarEmail, validarSenhaNova } from "../utils/credenciais.js";
@@ -512,6 +513,8 @@ export function registerGarconRoutes(app: App) {
               type: "object",
               properties: {
                 numero_sequencial: { type: "number" },
+                numero_pedido: { type: ["integer", "null"] },
+                numero_pedido_exibicao: { type: "string" },
                 comanda_id: { type: "string", format: "uuid" },
                 mesa_numero: { type: "number" },
                 created_at: { type: "string", format: "date-time" },
@@ -589,6 +592,7 @@ export function registerGarconRoutes(app: App) {
             comandaId: schema.comandas.id,
             mesaNumero: schema.mesas.numero,
             comandaCriadoEm: schema.comandas.createdAt,
+            numeroPedido: schema.comandas.numeroPedido,
           })
           .from(schema.pedidos)
           .innerJoin(schema.comandas, eq(schema.pedidos.comandaId, schema.comandas.id))
@@ -608,6 +612,7 @@ export function registerGarconRoutes(app: App) {
           {
             comanda_id: string;
             mesa_numero: number;
+            numero_pedido: number | null;
             created_at: Date;
             itens: Array<any>;
           }
@@ -618,6 +623,7 @@ export function registerGarconRoutes(app: App) {
             comandasMap.set(pedido.comandaId, {
               comanda_id: pedido.comandaId,
               mesa_numero: pedido.mesaNumero,
+              numero_pedido: pedido.numeroPedido ?? null,
               created_at: pedido.comandaCriadoEm,
               itens: [],
             });
@@ -643,7 +649,8 @@ export function registerGarconRoutes(app: App) {
         const comandas = Array.from(comandasMap.values())
           .sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
           .map((comanda, index) => ({
-            numero_sequencial: index + 1,
+            numero_sequencial: comanda.numero_pedido ?? index + 1,
+            ...camposNumeroPedido({ id: comanda.comanda_id, numeroPedido: comanda.numero_pedido }),
             comanda_id: comanda.comanda_id,
             mesa_numero: comanda.mesa_numero,
             created_at: comanda.created_at.toISOString(),
