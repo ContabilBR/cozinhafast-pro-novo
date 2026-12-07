@@ -143,6 +143,9 @@ export function registerPagamentoRoutes(app: App) {
               });
               if (fechada.tipo === "fechada") {
                 fechamento = fechada;
+              } else if (fechada.tipo === "itens_na_cozinha") {
+                // Item entrou na cozinha entre a conferência e o fechamento: a comanda continua aberta, sem erro
+                aguardandoItens = true;
               } else {
                 // Não deve acontecer (a conta já foi conferida acima). O pagamento fica registrado
                 // e o garçom ainda pode fechar pelo /fechar.

@@ -1562,6 +1562,8 @@ export function registerOrderRoutes(app: App) {
             return await reply.code(409).send({ error: "Comandas de delivery não são fechadas por esta rota." });
           case "nao_aberta":
             return await reply.code(409).send({ error: "comanda não está aberta" });
+          case "itens_na_cozinha":
+            return await reply.code(409).send({ error: "Ainda há itens pendentes ou em preparo na cozinha. Aguarde o preparo ou cancele os itens antes de fechar a comanda." });
           case "pagamentos_pendentes":
             return await reply.code(400).send({ error: "Existem pagamentos pendentes (ex: Pix aguardando confirmação). Confirme ou cancele antes de fechar." });
           case "pago_a_menos":
