@@ -89,9 +89,20 @@ export const NETWORK_PRINTER_DEFAULT_PORT = 9100;
 export const NETWORK_PRINT_TIMEOUT_MS = 10000;
 export type NetworkPrinterConfig = { ip: string; port: number };
 
+// Avisa quem depende da configuracao (a estacao de impressao) que o IP ou a opcao mudou.
+const printerConfigListeners = new Set<() => void>();
+export function onPrinterConfigChanged(cb: () => void): () => void {
+  printerConfigListeners.add(cb);
+  return () => { printerConfigListeners.delete(cb); };
+}
+function notifyPrinterConfigChanged() {
+  printerConfigListeners.forEach((cb) => { try { cb(); } catch {} });
+}
+
 export async function saveNetworkPrinterConfig(config: { ip: string; port?: number }): Promise<void> {
   const port = Number.isInteger(config.port) && (config.port as number) > 0 ? (config.port as number) : NETWORK_PRINTER_DEFAULT_PORT;
   await AsyncStorage.setItem(NETWORK_PRINTER_KEY, JSON.stringify({ ip: String(config.ip ?? "").trim(), port }));
+  notifyPrinterConfigChanged();
 }
 
 export async function getNetworkPrinterConfig(): Promise<NetworkPrinterConfig> {
@@ -122,6 +133,7 @@ export async function getKitchenPrintStation(): Promise<boolean> {
 
 export async function saveKitchenPrintStation(ligada: boolean): Promise<void> {
   await AsyncStorage.setItem(KITCHEN_STATION_KEY, ligada ? "1" : "0");
+  notifyPrinterConfigChanged();
 }
 
 export type NetworkPrintResult = { ok: boolean; motivo?: string };

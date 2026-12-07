@@ -8,6 +8,7 @@ import { AnimatedPressable } from "@/components/AnimatedPressable";
 import { Settings, UtensilsCrossed, Tag, LayoutGrid, Lock, Users, Store, Globe } from "lucide-react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { isAdmin } from "@/utils/helpers";
+import KitchenStationBanner from "@/components/KitchenStationBanner";
 
 interface ManagementCard {
   icon: React.ReactNode;
@@ -103,6 +104,7 @@ export default function GestaoScreen() {
             <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 13, color: COLORS.textSecondary }}>Administração do restaurante</Text>
           </View>
         </View>
+        <KitchenStationBanner />
       </View>
       <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: listPaddingBottom }} showsVerticalScrollIndicator={false}>
         <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
