@@ -191,6 +191,9 @@ export const pedidos = pgTable("pedidos", {
   canceladoAposInicio: boolean("cancelado_apos_inicio"),
   iniciadoEm: timestamp("iniciado_em", { withTimezone: true }),
   prontoEm: timestamp("pronto_em", { withTimezone: true }),
+  // Estação de impressão da cozinha: quando saiu o ticket de produção do item e o ticket de CANCELADO.
+  ticketImpressoEm: timestamp("ticket_impresso_em", { withTimezone: true }),
+  ticketCancelamentoImpressoEm: timestamp("ticket_cancelamento_impresso_em", { withTimezone: true }),
 }, (table) => ({
   idxRestauranteIdComandaId: index("idx_pedidos_restaurante_id_comanda_id").on(table.restauranteId, table.comandaId),
   idxComandaId: index("idx_pedidos_comanda_id").on(table.comandaId),
