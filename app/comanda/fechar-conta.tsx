@@ -129,7 +129,10 @@ export default function FecharContaScreen() {
       await apiPost("/api/comandas/" + id + "/fechar", { gorjeta: gorjetaValue });
       Alert.alert("Conta fechada!", "Comanda encerrada.", [{ text: "OK", onPress: () => router.dismissAll() }]);
     } catch (err: any) {
-      if (err?.status === 400) {
+      if (err?.status === 409 && /cozinha/i.test(String(err?.message ?? ""))) {
+        // Itens na cozinha: mostra a mensagem do servidor e mantém na tela; os pagamentos já ficaram registrados
+        Alert.alert("Ainda não dá para fechar", err.message);
+      } else if (err?.status === 400) {
         Alert.alert("Registrado!", "Volte para fechar quando pronto.", [{ text: "OK", onPress: () => router.back() }]);
       } else {
         Alert.alert("Erro ao fechar", err?.message || "Não foi possível fechar a comanda. Tente novamente.");

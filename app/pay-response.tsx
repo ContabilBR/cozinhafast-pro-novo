@@ -36,6 +36,7 @@ export default function PayResponseScreen() {
   const [encerrando, setEncerrando] = useState(false);
   const [encerrada, setEncerrada] = useState(false);
   const [erroEncerrar, setErroEncerrar] = useState<string | null>(null);
+  const [itensNaCozinha, setItensNaCozinha] = useState(false);
 
   const textoParams = useMemo(() => {
     const r: Record<string, string> = {};
@@ -112,6 +113,11 @@ export default function PayResponseScreen() {
         setEncerrada(true);
       } catch (e: any) {
         console.log("[PayResponse] Erro ao encerrar a comanda:", e);
+        // 409 por itens na cozinha: o pagamento está registrado e a comanda segue aberta (não é erro)
+        if (e?.status === 409 && /cozinha/i.test(String(e?.message ?? ""))) {
+          setItensNaCozinha(true);
+          return;
+        }
         setErroEncerrar(e?.message || "Não foi possível encerrar a comanda.");
       } finally {
         setEncerrando(false);
@@ -192,6 +198,10 @@ export default function PayResponseScreen() {
               </View>
             ) : encerrada ? (
               <Text style={{ fontSize: 14, fontWeight: "700", color: COLORS.text, marginTop: 6 }}>Comanda encerrada.</Text>
+            ) : itensNaCozinha ? (
+              <Text style={{ fontSize: 14, fontWeight: "700", color: COLORS.text, marginTop: 6 }}>
+                Pagamento registrado. A comanda continua aberta porque ainda há itens na cozinha. Feche pela tela da comanda quando o preparo terminar.
+              </Text>
             ) : erroEncerrar ? (
               <Text style={{ fontSize: 14, fontWeight: "700", color: "#B91C1C", marginTop: 6 }}>{erroEncerrar}</Text>
             ) : (
