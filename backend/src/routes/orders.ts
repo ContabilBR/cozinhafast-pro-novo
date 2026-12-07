@@ -164,6 +164,7 @@ export function registerOrderRoutes(app: App) {
                     mesa_id: { type: "string", format: "uuid" },
                     mesa_numero: { type: "number" },
                     garcom_id: { type: "string" },
+                    garcom_nome: { type: "string" },
                     rotulo: { type: ["string", "null"] },
                     status: { type: "string" },
                     total: { type: "number" },
@@ -212,10 +213,13 @@ export function registerOrderRoutes(app: App) {
             c.desconto_valor,
             c.desconto_tipo,
             c.desconto_motivo,
+            COALESCE(u.name, us.nome, 'Garçom') AS garcom_nome,
             COUNT(p.id) FILTER (WHERE p.status <> 'cancelado')::integer AS item_count,
             COALESCE(SUM(p.quantidade * p.preco_unitario) FILTER (WHERE p.status <> 'cancelado'), 0) as total
           FROM comandas c
           LEFT JOIN mesas m ON m.id = c.mesa_id
+          LEFT JOIN "user" u ON u.id = c.garcom_id
+          LEFT JOIN usuarios us ON us.id::text = c.garcom_id
           LEFT JOIN pedidos p ON p.comanda_id = c.id
         `;
 
@@ -223,9 +227,15 @@ export function registerOrderRoutes(app: App) {
 
         // Add WHERE clause conditionally based on role — always filter by tenant and exclude delivery
         if (!isManager) {
-          sqlQuery = sql`${sqlQuery} WHERE c.restaurante_id = ${restauranteId} AND c.garcom_id = ${authUserId} AND c.tipo <> 'delivery'`;
-          if (request.query.status) {
-            sqlQuery = sql`${sqlQuery} AND c.status = ${request.query.status}`;
+          // Garçom: todas as abertas do restaurante; fechadas e canceladas só as próprias.
+          sqlQuery = sql`${sqlQuery} WHERE c.restaurante_id = ${restauranteId} AND c.tipo <> 'delivery'`;
+          const statusPedido = request.query.status;
+          if (statusPedido === "aberta") {
+            sqlQuery = sql`${sqlQuery} AND c.status = 'aberta'`;
+          } else if (statusPedido) {
+            sqlQuery = sql`${sqlQuery} AND c.status = ${statusPedido} AND c.garcom_id = ${authUserId}`;
+          } else {
+            sqlQuery = sql`${sqlQuery} AND (c.status = 'aberta' OR c.garcom_id = ${authUserId})`;
           }
         } else {
           sqlQuery = sql`${sqlQuery} WHERE c.restaurante_id = ${restauranteId} AND c.tipo <> 'delivery'`;
@@ -235,7 +245,7 @@ export function registerOrderRoutes(app: App) {
         }
 
         sqlQuery = sql`${sqlQuery}
-          GROUP BY c.id, c.mesa_id, m.numero, c.garcom_id, c.rotulo, c.numero_pedido, c.status, c.created_at, c.closed_at, c.desconto_valor, c.desconto_tipo, c.desconto_motivo
+          GROUP BY c.id, c.mesa_id, m.numero, c.garcom_id, c.rotulo, c.numero_pedido, c.status, c.created_at, c.closed_at, c.desconto_valor, c.desconto_tipo, c.desconto_motivo, u.name, us.nome
           ORDER BY c.created_at DESC
         `;
 
@@ -249,6 +259,7 @@ export function registerOrderRoutes(app: App) {
             mesa_id: c.mesa_id,
             mesa_numero: Number(c.mesa_numero),
             garcom_id: c.garcom_id,
+            garcom_nome: c.garcom_nome ?? "Garçom",
             rotulo: c.rotulo ?? null,
             ...camposNumeroPedido({ id: c.id, numeroPedido: c.numero_pedido }),
             status: c.status,
