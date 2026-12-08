@@ -818,6 +818,9 @@ export async function garantirNumeroPedido(app: App): Promise<void> {
 const COLUNAS_IMPRESSAO: Array<[tabela: string, coluna: string, definicao: string]> = [
   ["pedidos", "ticket_impresso_em", "timestamp with time zone"],
   ["pedidos", "ticket_cancelamento_impresso_em", "timestamp with time zone"],
+  ["pedidos", "ticket_reserva_em", "timestamp with time zone"],
+  ["pedidos", "ticket_reserva_dispositivo", "text"],
+  ["pedidos", "ticket_alterado", "boolean DEFAULT false"],
   ["restaurante", "impressora_ip", "text"],
   ["restaurante", "impressora_porta", "integer DEFAULT 9100"],
 ];

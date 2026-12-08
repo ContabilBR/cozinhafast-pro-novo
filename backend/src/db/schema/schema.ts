@@ -207,6 +207,11 @@ export const pedidos = pgTable("pedidos", {
   // Estação de impressão da cozinha: quando saiu o ticket de produção do item e o ticket de CANCELADO.
   ticketImpressoEm: timestamp("ticket_impresso_em", { withTimezone: true }),
   ticketCancelamentoImpressoEm: timestamp("ticket_cancelamento_impresso_em", { withTimezone: true }),
+  // Reserva do ticket para um único aparelho (vence em 60 segundos)
+  ticketReservaEm: timestamp("ticket_reserva_em", { withTimezone: true }),
+  ticketReservaDispositivo: text("ticket_reserva_dispositivo"),
+  // Item já impresso que foi editado: o novo ticket sai marcado como ALTERADO
+  ticketAlterado: boolean("ticket_alterado").default(false),
 }, (table) => ({
   idxRestauranteIdComandaId: index("idx_pedidos_restaurante_id_comanda_id").on(table.restauranteId, table.comandaId),
   idxComandaId: index("idx_pedidos_comanda_id").on(table.comandaId),

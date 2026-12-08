@@ -966,6 +966,14 @@ export function registerOrderItemRoutes(app: App) {
 
         const updates: any = { ...edicao.campos };
 
+        // Item cujo ticket já saiu: a edição pede um novo ticket, marcado como ALTERADO
+        if (pedido.ticketImpressoEm) {
+          updates.ticketImpressoEm = null;
+          updates.ticketAlterado = true;
+          updates.ticketReservaEm = null;
+          updates.ticketReservaDispositivo = null;
+        }
+
         // Tudo numa transação: trava primeiro a linha da comanda do restaurante e depois o item
         // (mesma ordem do fechamento e do cancelamento), para não haver deadlock nem total fora de sincronia.
         const resultadoEdicao = await (app.db as any).transaction(async (tx: any) => {
