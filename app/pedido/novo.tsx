@@ -19,6 +19,7 @@ import { useColors } from "@/hooks/useColors";
 import { AnimatedPressable } from "@/components/AnimatedPressable";
 import { CardSkeleton } from "@/components/SkeletonLoader";
 import { apiGet, apiPost } from "@/utils/api";
+import { imprimirCozinhaEmSegundoPlano } from "@/utils/imprimirCozinha";
 import { formatCurrency } from "@/utils/helpers";
 import { Plus, Minus, UtensilsCrossed } from "lucide-react-native";
 import type { ImageSourcePropType } from "react-native";
@@ -128,6 +129,7 @@ export default function NovoPedidoScreen() {
         })),
       });
       console.log("[NovoPedido] Pedidos criados com sucesso");
+      imprimirCozinhaEmSegundoPlano(typeof comanda_id === "string" ? comanda_id : null); // sem esperar
       router.back();
     } catch (e: any) {
       console.error("[NovoPedido] Erro ao enviar:", e);

@@ -20,6 +20,7 @@ import { useColors } from "@/hooks/useColors";
 import { AnimatedPressable } from "@/components/AnimatedPressable";
 import { SkeletonLine } from "@/components/SkeletonLoader";
 import { apiGet, apiPut, apiDelete } from "@/utils/api";
+import { imprimirCozinhaEmSegundoPlano } from "@/utils/imprimirCozinha";
 import { Plus, Minus } from "lucide-react-native";
 import { useAuth } from "@/contexts/AuthContext";
 import { CancelarItemModal } from "@/components/CancelarItemModal";
@@ -353,8 +354,11 @@ function ItemRow({
       setSaving(true);
       setSaveError("");
       try {
-        await apiPut<any>(`/api/pedidos/${item.id}`, fields);
+        const editado = await apiPut<any>(`/api/pedidos/${item.id}`, fields);
         console.log("[Pedidos] Pedido atualizado:", item.id, fields);
+        // Item ja impresso e editado volta como ALTERADO: imprime sem esperar
+        const cid = editado?.comanda_id ?? editado?.pedido?.comanda_id ?? (item as any)?.comanda_id;
+        imprimirCozinhaEmSegundoPlano(typeof cid === "string" ? cid : null);
         onUpdate(item.id, fields);
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);

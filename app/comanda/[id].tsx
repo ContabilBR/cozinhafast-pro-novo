@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { apiGet, apiPost, apiDelete } from '@/utils/api';
+import { imprimirCozinhaEmSegundoPlano } from '@/utils/imprimirCozinha';
 import { useAuth } from '@/contexts/AuthContext';
 import { useColors } from '@/hooks/useColors';
 import { CancelarItemModal } from '@/components/CancelarItemModal';
@@ -377,6 +378,7 @@ export default function ComandaDetailScreen() {
         })),
       });
       setStagedItems([]);
+      imprimirCozinhaEmSegundoPlano(id); // imprime na cozinha sem esperar
       console.log('[ComandaDetail] GET /api/pedidos (refresh after send)');
       const pedidosRes = await apiGet<any>('/api/pedidos?comanda_id=' + id);
       const allPedidos: Pedido[] = Array.isArray(pedidosRes)

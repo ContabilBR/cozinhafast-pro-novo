@@ -22,6 +22,7 @@ import useModoComanda from "@/hooks/useModoComanda";
 import { AnimatedPressable } from "@/components/AnimatedPressable";
 import { SkeletonLine } from "@/components/SkeletonLoader";
 import { apiGet, apiPost } from "@/utils/api";
+import { imprimirCozinhaEmSegundoPlano } from "@/utils/imprimirCozinha";
 import {
   ArrowLeft,
   Plus,
@@ -600,7 +601,9 @@ export default function NovaComandaScreen() {
       // O nome só é enviado no modo individual; no modo mesa o servidor o ignoraria
       const corpo: any = individual ? { mesa_id, itens, rotulo: nomeComanda } : { mesa_id, itens };
       console.log("[Comanda] POST /api/comandas — body:", JSON.stringify(corpo));
-      await apiPost<any>("/api/comandas", corpo);
+      const criada = await apiPost<any>("/api/comandas", corpo);
+      // Imprime na cozinha em segundo plano, sem esperar (sem id da comanda, imprime o que estiver pendente)
+      imprimirCozinhaEmSegundoPlano(criada?.comanda?.id ?? null);
 
       console.log("[Comanda] Comanda criada com sucesso para mesa:", mesaNumeroDisplay);
       setCart([]);

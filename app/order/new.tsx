@@ -15,6 +15,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { AnimatedPressable } from "@/components/AnimatedPressable";
 import { Table } from "@/types";
 import { apiGet, apiPost } from "@/utils/api";
+import { imprimirCozinhaEmSegundoPlano } from "@/utils/imprimirCozinha";
 import { Minus, Plus, Users } from "lucide-react-native";
 
 export default function NewOrderScreen() {
@@ -64,6 +65,7 @@ export default function NewOrderScreen() {
       });
       const orderId = res?.order?.id || res?.id;
       console.log("[NewOrder] Comanda criada:", orderId);
+      imprimirCozinhaEmSegundoPlano(); // sem esperar; imprime o que estiver pendente
       router.replace(`/order/${orderId}`);
     } catch (e: any) {
       console.error("[NewOrder] Erro ao criar comanda:", e);
