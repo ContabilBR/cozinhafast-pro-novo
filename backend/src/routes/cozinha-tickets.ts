@@ -11,6 +11,8 @@ import { ROLES_COZINHA } from "../services/transicao-pedidos.js";
 // O restaurante vem SEMPRE da sessão, nunca do corpo ou da URL. Ids de outro restaurante são ignorados.
 
 const PAPEIS_TICKETS = [...ROLES_COZINHA, "gerente", "administrador", "admin", "manager"];
+// Reservar, confirmar e liberar também são permitidos ao garçom (a consulta de pendentes continua só da cozinha e gestão)
+const PAPEIS_RESERVA = [...PAPEIS_TICKETS, "garcom"];
 const JANELA_MS = 6 * 60 * 60 * 1000;
 const MAX_IDS = 200;
 const RESERVA_MS = 60 * 1000;
@@ -305,7 +307,7 @@ export function registerCozinhaTicketsRoutes(app: App) {
     async (request: FastifyRequest<{ Body: ImpressosBody }>, reply: FastifyReply) => {
       const session = await customRequireAuth(app, request, reply);
       if (!session) return;
-      if (!(await requireRole(session, PAPEIS_TICKETS, reply))) return;
+      if (!(await requireRole(session, PAPEIS_RESERVA, reply))) return;
 
       const itens = lerIds(request.body?.itens);
       const cancelamentos = lerIds(request.body?.cancelamentos);
@@ -379,7 +381,10 @@ export function registerCozinhaTicketsRoutes(app: App) {
         body: {
           type: "object",
           required: ["dispositivo"],
-          properties: { dispositivo: { type: "string", minLength: 1, maxLength: 64 } },
+          properties: {
+            dispositivo: { type: "string", minLength: 1, maxLength: 64 },
+            comanda_id: { type: "string" },
+          },
         },
         response: {
           200: RESPOSTA_COMANDAS,
@@ -391,14 +396,23 @@ export function registerCozinhaTicketsRoutes(app: App) {
         },
       },
     },
-    async (request: FastifyRequest<{ Body: { dispositivo?: unknown } }>, reply: FastifyReply) => {
+    async (request: FastifyRequest<{ Body: { dispositivo?: unknown; comanda_id?: unknown } }>, reply: FastifyReply) => {
       const session = await customRequireAuth(app, request, reply);
       if (!session) return;
-      if (!(await requireRole(session, PAPEIS_TICKETS, reply))) return;
+      if (!(await requireRole(session, PAPEIS_RESERVA, reply))) return;
 
       const dispositivo = typeof request.body?.dispositivo === "string" ? request.body.dispositivo.trim() : "";
       if (!dispositivo || dispositivo.length > 64) {
         return await reply.code(400).send({ error: "Informe o identificador do aparelho (até 64 caracteres)." });
+      }
+      // Opcional: reserva só os itens desta comanda (sempre dentro do restaurante da sessão)
+      const comandaBruta = request.body?.comanda_id;
+      let comandaId: string | null = null;
+      if (comandaBruta !== undefined && comandaBruta !== null && comandaBruta !== "") {
+        if (typeof comandaBruta !== "string" || !UUID_RE.test(comandaBruta.trim())) {
+          return await reply.code(400).send({ error: "comanda_id inválido." });
+        }
+        comandaId = comandaBruta.trim().toLowerCase();
       }
 
       try {
@@ -410,6 +424,7 @@ export function registerCozinhaTicketsRoutes(app: App) {
         const agora = new Date();
         const desde = new Date(agora.getTime() - JANELA_MS);
         const reservaVencida = new Date(agora.getTime() - RESERVA_MS);
+        const daComanda = comandaId ? eq(schema.pedidos.comandaId, comandaId) : undefined;
         const semReserva = or(isNull(schema.pedidos.ticketReservaEm), lt(schema.pedidos.ticketReservaEm, reservaVencida));
 
         // Numa única transação: trava as linhas (pulando as já travadas por outro aparelho) e grava a reserva
@@ -423,7 +438,8 @@ export function registerCozinhaTicketsRoutes(app: App) {
                 isNull(schema.pedidos.ticketImpressoEm),
                 inArray(schema.pedidos.status, ["pendente", "em_preparo"]),
                 gte(schema.pedidos.createdAt, desde),
-                semReserva
+                semReserva,
+                daComanda
               )
             )
             .orderBy(schema.pedidos.createdAt)
@@ -443,7 +459,8 @@ export function registerCozinhaTicketsRoutes(app: App) {
                       isNotNull(schema.pedidos.ticketImpressoEm),
                       isNull(schema.pedidos.ticketCancelamentoImpressoEm),
                       gte(schema.pedidos.canceladoEm, desde),
-                      semReserva
+                      semReserva,
+                      daComanda
                     )
                   )
                   .orderBy(schema.pedidos.canceladoEm)
@@ -506,7 +523,7 @@ export function registerCozinhaTicketsRoutes(app: App) {
     async (request: FastifyRequest<{ Body: { dispositivo?: unknown; ids?: unknown } }>, reply: FastifyReply) => {
       const session = await customRequireAuth(app, request, reply);
       if (!session) return;
-      if (!(await requireRole(session, PAPEIS_TICKETS, reply))) return;
+      if (!(await requireRole(session, PAPEIS_RESERVA, reply))) return;
 
       const dispositivo = typeof request.body?.dispositivo === "string" ? request.body.dispositivo.trim() : "";
       const ids = lerIds(request.body?.ids);
