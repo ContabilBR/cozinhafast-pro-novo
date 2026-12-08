@@ -62,8 +62,19 @@ export function horaBrasilia(valor?: Date | string | number | null): string {
   return p(b.getUTCHours()) + ":" + p(b.getUTCMinutes());
 }
 
-const TALL = (t: string) => "<font size='tall'>" + t + "</font>";
+// DD/MM/AAAA HH:MM no horario de Brasilia.
+export function dataHoraBrasilia(valor?: Date | string | number | null): string {
+  const d = valor === undefined || valor === null ? new Date() : new Date(valor);
+  if (isNaN(d.getTime())) return "--/--/---- --:--";
+  const b = new Date(d.getTime() - 3 * 60 * 60 * 1000);
+  const p = (n: number) => (n < 10 ? "0" : "") + n;
+  return p(b.getUTCDate()) + "/" + p(b.getUTCMonth() + 1) + "/" + b.getUTCFullYear() + " " + horaBrasilia(valor);
+}
+
+const TALL = (t: string) => "<font size='tall'>" + t + "</font>"; // altura dupla (48 colunas)
+const BIG = (t: string) => "<font size='big'>" + t + "</font>"; // largura e altura duplas (24 colunas)
 const BOLD = (t: string) => "<b>" + t + "</b>";
+const BIG_COLUMNS = 24;
 
 function linhaCentro(texto: string): string {
   return "[C]" + texto;
@@ -75,29 +86,39 @@ function linhaEsq(texto: string): string {
 function cabecalho(data: KitchenTicketData, kind: KitchenTicketKind, profile: PaperProfile): string[] {
   const cols = profile.columns;
   const out: string[] = [];
-  out.push(linhaCentro(BOLD("PRODUCAO")));
-  if (kind === "producao" && data.itens.some((i) => i.alterado)) out.push(linhaCentro(TALL(BOLD("*** ALTERACAO ***"))));
+  out.push(linhaEsq("=".repeat(cols)));
+  out.push(linhaCentro(BOLD("COZINHA")));
+  out.push(linhaEsq("=".repeat(cols)));
   if (kind === "cancelamento") out.push(linhaCentro(TALL(BOLD("*** CANCELADO ***"))));
-  if (kind === "reimpressao") out.push(linhaCentro(BOLD("REIMPRESSAO")));
+  else if (kind === "reimpressao") out.push(linhaCentro(TALL(BOLD("REIMPRESSAO"))));
+  else if (data.itens.some((i) => i.alterado)) out.push(linhaCentro(TALL(BOLD("*** ALTERACAO ***"))));
 
-  // Titulo da comanda em altura dupla (as 48 colunas continuam valendo)
-  let titulo: string;
   const numPedido = sanitizeKitchenText(data.numeroComanda).replace(/^#+\s*/, "");
-  const numTxt = numPedido ? "#" + numPedido : "";
+  if (data.tipo === "delivery") {
+    out.push(linhaEsq(BIG("DELIVERY")));
+  } else {
+    const num = sanitizeKitchenText(data.mesaNumero);
+    for (const l of wrapKitchenText(("MESA " + num).trim(), BIG_COLUMNS)) out.push(linhaEsq(BIG(l)));
+  }
+  if (numPedido) for (const l of wrapKitchenText("PEDIDO #" + numPedido, cols)) out.push(linhaEsq(TALL(BOLD(l))));
+
   if (data.tipo === "delivery") {
     const cli = sanitizeKitchenText(data.clienteNome);
-    titulo = ["DELIVERY", numTxt, cli].filter(Boolean).join(" ");
+    if (cli) for (const l of wrapKitchenText("Cliente: " + cli, cols)) out.push(linhaEsq(l));
   } else {
     const rot = sanitizeKitchenText(data.rotulo);
-    const num = data.mesaNumero !== null && data.mesaNumero !== undefined && String(data.mesaNumero) !== "" ? sanitizeKitchenText(data.mesaNumero) : "";
-    titulo = ["MESA " + (rot || num), numTxt].join(" ").trim();
+    if (rot) for (const l of wrapKitchenText("Comanda: " + rot, cols)) out.push(linhaEsq(l));
   }
-  for (const l of wrapKitchenText(titulo, cols)) out.push(linhaEsq(TALL(l)));
 
   const garcom = sanitizeKitchenText(data.garcomNome);
-  const hora = horaBrasilia(data.lancadoEm);
-  const sub = garcom ? garcom + "  " + hora : hora;
-  for (const l of wrapKitchenText(sub, cols)) out.push(linhaEsq(l));
+  const quando = dataHoraBrasilia(data.lancadoEm);
+  const esq = garcom ? "Garcom: " + garcom : "";
+  if (!esq) out.push("[R]" + quando);
+  else if (esq.length + 1 + quando.length <= cols) out.push("[L]" + esq + "[R]" + quando);
+  else {
+    for (const l of wrapKitchenText(esq, cols)) out.push(linhaEsq(l));
+    out.push("[R]" + quando);
+  }
   return out;
 }
 
@@ -111,24 +132,28 @@ export function buildKitchenTicket(
   const out = cabecalho(data, kind, profile);
   out.push(sep);
 
+  let totalItens = 0;
   for (const item of data.itens) {
     const qtd = Math.max(0, Math.round(Number(item.quantidade) || 0));
-    const nome = sanitizeKitchenText(item.nome) || "Prato";
-    const prefixo = qtd + "x ";
-    // Altura dupla nao reduz as colunas; quebra pelo limite do perfil
-    const linhas = wrapKitchenText((item.alterado && kind !== "cancelamento" ? "ALTERADO " : "") + prefixo + nome, cols);
-    for (const l of linhas) out.push(linhaEsq(TALL(BOLD(l))));
+    totalItens += qtd;
+    const nome = (sanitizeKitchenText(item.nome) || "Prato").toUpperCase();
+    const prefixo = (item.alterado && kind !== "cancelamento" ? "ALTERADO " : "") + qtd + "  ";
+    // Altura dupla nao reduz as colunas; linhas seguintes alinham com o nome
+    const linhas = wrapKitchenText(nome, Math.max(10, cols - prefixo.length));
+    linhas.forEach((l, i) => out.push(linhaEsq(TALL(BOLD((i === 0 ? prefixo : " ".repeat(prefixo.length)) + l)))));
 
     if (kind === "cancelamento") {
       const motivo = sanitizeKitchenText(item.motivo);
-      if (motivo) for (const l of wrapKitchenText("Motivo: " + motivo, cols)) out.push(linhaEsq(l));
+      if (motivo) for (const l of wrapKitchenText("> Motivo: " + motivo, cols - 3)) out.push(linhaEsq("   " + l));
     } else {
       const obs = sanitizeKitchenText(item.observacao);
-      if (obs) for (const l of wrapKitchenText("OBS: " + obs, cols)) out.push(linhaEsq(BOLD(l)));
+      if (obs) for (const l of wrapKitchenText("> " + obs, cols - 3)) out.push(linhaEsq("   " + BOLD(l)));
     }
+    out.push(sep);
   }
 
-  out.push(sep);
+  out.push("[L]" + totalItens + (totalItens === 1 ? " item" : " itens") + "[R]Impresso as " + horaBrasilia());
+  out.push(linhaEsq("=".repeat(cols)));
   out.push("", "", "", "");
   return out.join("\n");
 }
