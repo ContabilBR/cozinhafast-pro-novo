@@ -13,11 +13,13 @@ type Props = {
   retorno?: RetornoCobranca;
   desabilitado?: boolean;
   onValorInvalido: () => void;
+  // Avisa a tela quando a cobrança está em processamento (usado para não deixar sair no meio dela)
+  onCobrandoChange?: (cobrando: boolean) => void;
 };
 
 // Opção "Cobrar na maquininha": só no Android e para Pix, crédito, débito ou vale-refeição.
 // Parcelas só existem no crédito; Pix, débito e vale-refeição são sempre à vista (não enviam parcelas).
-export function CobrancaMaquininha({ comandaId, forma, obterValor, gorjeta, retorno, desabilitado, onValorInvalido }: Props) {
+export function CobrancaMaquininha({ comandaId, forma, obterValor, gorjeta, retorno, desabilitado, onValorInvalido, onCobrandoChange }: Props) {
   const COLORS = useColors();
   const [parcelas, setParcelas] = useState(1);
   const [tipoParcelamento, setTipoParcelamento] = useState<"lojista" | "emissor">("lojista");
@@ -28,9 +30,10 @@ export function CobrancaMaquininha({ comandaId, forma, obterValor, gorjeta, reto
     const v = obterValor();
     if (!v || v <= 0) return onValorInvalido();
     setCobrando(true);
+    onCobrandoChange?.(true);
     try {
       await cobrarNaMaquininha({ comandaId, forma, valor: v, parcelas, tipoParcelamento, gorjeta, retorno });
-    } finally { setCobrando(false); }
+    } finally { setCobrando(false); onCobrandoChange?.(false); }
   };
 
   return (

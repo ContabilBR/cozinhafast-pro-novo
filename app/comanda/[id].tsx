@@ -14,7 +14,7 @@ import {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { apiGet, apiPost, apiDelete } from '@/utils/api';
 import { imprimirCozinhaEmSegundoPlano } from '@/utils/imprimirCozinha';
@@ -316,6 +316,13 @@ export default function ComandaDetailScreen() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Ao voltar para a comanda (ex.: ao sair do fechamento de conta) recarrega os dados; a 1a vez ja foi carregada acima.
+  const primeiroFocoRef = useRef(true);
+  useFocusEffect(useCallback(() => {
+    if (primeiroFocoRef.current) { primeiroFocoRef.current = false; return; }
+    fetchData();
+  }, [fetchData]));
 
   const addToStaging = (prato: Prato, initialObservacao = '') => {
     console.log('[ComandaDetail] addToStaging pressed', { pratoId: prato.id, pratoNome: prato.nome, observacao: initialObservacao });

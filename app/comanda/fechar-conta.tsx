@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { View, Text, Pressable, Alert, ActivityIndicator, TextInput } from "react-native";
 import { TelaComTeclado } from "@/components/TelaComTeclado";
-import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useRouter, useLocalSearchParams, useFocusEffect, useNavigation } from "expo-router";
+import { lerTransacaoPendente } from "@/utils/terminalPendente";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
@@ -25,6 +26,9 @@ export default function FecharContaScreen() {
   const COLORS = useColors();
   const { previewReceipt, previewModal } = useReceiptPreview();
   const router = useRouter();
+  const navigation = useNavigation();
+  // true enquanto "Cobrar na maquininha" está processando (o estado fica dentro do componente do botão)
+  const cobrandoMaquininhaRef = useRef(false);
   const { id, etapa: etapaParam } = useLocalSearchParams<{ id: string; etapa?: string }>();
   const insets = useSafeAreaInsets();
   const [etapa, setEtapa] = useState<Etapa>(etapaParam === "pagamento" ? "pagamento" : "resumo");
@@ -155,6 +159,52 @@ export default function FecharContaScreen() {
     }
   };
 
+  // Volta para a tela da comanda que ja esta na pilha; se nao estiver (tela reaberta apos a maquininha), abre no lugar desta.
+  const irParaComanda = () => {
+    const rotas: any[] = (navigation as any).getState?.()?.routes ?? [];
+    const naPilha = rotas.some((r) => String(r?.name ?? "").startsWith("comanda/[id]") && String(r?.params?.id) === String(id));
+    const destino = { pathname: "/comanda/[id]" as const, params: { id: String(id) } };
+    if (naPilha) router.dismissTo(destino);
+    else router.replace(destino);
+  };
+
+  // X do cabecalho: abandona o fechamento sem chamar a API nem mexer em pagamentos ou na transacao pendente.
+  const sairDoFechamento = async () => {
+    const aviso = () => Alert.alert(
+      "Cobrança em andamento",
+      "Há uma cobrança aberta na maquininha para esta comanda. Conclua ou cancele a cobrança na própria maquininha antes de sair do fechamento.",
+      [{ text: "Entendi" }]
+    );
+    if (saving || cobrandoMaquininhaRef.current) return aviso();
+    const pendente = await lerTransacaoPendente();
+    if (pendente && String(pendente.comandaId) === String(id)) return aviso();
+    if (pagamentos.length > 0) {
+      const restanteAberto = Math.max(0, totalFinal - totalPago);
+      Alert.alert(
+        "Sair do fechamento?",
+        "Já foram pagos " + formatCurrency(totalPago) + " desta comanda. O valor pago fica registrado e a comanda continua aberta com o restante de " + formatCurrency(restanteAberto) + ".",
+        [
+          { text: "Continuar fechando", style: "cancel" },
+          { text: "Sair", onPress: irParaComanda },
+        ]
+      );
+      return;
+    }
+    irParaComanda();
+  };
+
+  const botaoCancelarFechamento = (
+    <Pressable
+      onPress={sairDoFechamento}
+      accessibilityRole="button"
+      accessibilityLabel="Cancelar fechamento"
+      hitSlop={4}
+      style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+    >
+      <Ionicons name="close" size={26} color={COLORS.text} />
+    </Pressable>
+  );
+
   const etapaAnterior = () => { const idx = ETAPAS.indexOf(etapa); if (idx > 0) setEtapa(ETAPAS[idx - 1]); else router.back(); };
 
   const cardStyle = { backgroundColor: COLORS.surface, borderRadius: 12, padding: 14, borderWidth: 0.5, borderColor: COLORS.surfaceSecondary, marginBottom: 12 };
@@ -231,7 +281,8 @@ export default function FecharContaScreen() {
       <View style={{ flex: 1, backgroundColor: COLORS.background }}>
         <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Pressable onPress={() => { console.log('[FecharConta] back pressed (sem consumo)'); router.back(); }}><Ionicons name="arrow-back" size={24} color={COLORS.text} /></Pressable>
-          <Text style={{ fontSize: 20, fontWeight: '700', color: COLORS.text }}>Fechar conta</Text>
+          <Text style={{ fontSize: 20, fontWeight: '700', color: COLORS.text, flex: 1 }}>Fechar conta</Text>
+          {botaoCancelarFechamento}
         </View>
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32, gap: 20 }}>
           <Ionicons name="close-circle-outline" size={64} color={COLORS.textTertiary} />
@@ -266,7 +317,8 @@ export default function FecharContaScreen() {
       {previewModal}
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 8, flexDirection: "row", alignItems: "center", gap: 12 }}>
         <Pressable onPress={etapaAnterior}><Ionicons name="arrow-back" size={24} color={COLORS.text} /></Pressable>
-        <Text style={{ fontSize: 20, fontWeight: "700", color: COLORS.text }}>Fechar conta</Text>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: COLORS.text, flex: 1 }}>Fechar conta</Text>
+        {botaoCancelarFechamento}
       </View>
       <TelaComTeclado contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
         <View style={{ flexDirection: "row", justifyContent: "center", gap: 8, marginBottom: 16 }}>
@@ -413,6 +465,7 @@ export default function FecharContaScreen() {
             retorno="fechar-conta"
             desabilitado={saving || restante <= 0}
             onValorInvalido={() => Alert.alert("Erro", "Não há valor a cobrar")}
+            onCobrandoChange={(b) => { cobrandoMaquininhaRef.current = b; }}
           />
           <Pressable onPress={() => registrarPagamento(dividir ? valorPessoaAtual : restante)} disabled={saving || restante <= 0} style={{ ...btnPrimary, backgroundColor: saving || restante <= 0 ? COLORS.textTertiary : COLORS.primary }}>
             {saving ? <ActivityIndicator color="white" /> : <Text style={{ color: "white", fontSize: 16, fontWeight: "600" }}>{restante <= 0 ? "Tudo pago" : "Pagar " + formatCurrency(dividir ? valorPessoaAtual : restante)}</Text>}
