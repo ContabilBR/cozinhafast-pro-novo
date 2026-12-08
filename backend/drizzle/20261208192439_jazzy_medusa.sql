@@ -1,0 +1,1 @@
+ALTER TABLE "pratos" ADD COLUMN IF NOT EXISTS "imagem_chave" text;

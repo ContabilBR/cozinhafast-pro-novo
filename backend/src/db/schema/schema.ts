@@ -126,6 +126,7 @@ export const pratos = pgTable("pratos", {
   preco: numeric("preco", { precision: 10, scale: 2 }).notNull(),
   categoriaId: uuid("categoria_id").references(() => categorias.id, { onDelete: "set null" }),
   imagemUrl: text("imagem_url"),
+  imagemChave: text("imagem_chave"),
   disponivel: boolean("disponivel").default(true).notNull(),
   tempoPreparoMinutos: integer("tempo_preparo_min"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

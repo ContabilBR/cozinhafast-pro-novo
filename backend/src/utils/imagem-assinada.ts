@@ -105,3 +105,88 @@ export function registerRenovacaoDeImagens(app: App) {
     }
   });
 }
+
+// ---------------------------------------------------------------------------
+// Chave do arquivo (pratos.imagem_chave): a URL é gerada na hora a partir dela.
+// ---------------------------------------------------------------------------
+
+/**
+ * URL a devolver para um prato: com chave, uma URL assinada nova; sem chave, o imagem_url gravado.
+ * Se gerar a URL falhar, devolve "" (vazio) e registra no log, sem derrubar a resposta.
+ */
+export async function urlImagemDoPrato(
+  app: App,
+  imagemUrl: string | null | undefined,
+  imagemChave: string | null | undefined
+): Promise<string | null | undefined> {
+  if (!imagemChave) return imagemUrl;
+  try {
+    const nova = await urlRenovada(app, imagemChave);
+    if (nova) return nova;
+    app.logger.warn({ chave: imagemChave }, "Imagem: não foi possível gerar a URL do prato (devolvida vazia)");
+    return "";
+  } catch (err) {
+    app.logger.warn({ err, chave: imagemChave }, "Imagem: erro ao gerar a URL do prato (devolvida vazia)");
+    return "";
+  }
+}
+
+/** Apaga um arquivo do armazenamento. Falha só vai para o log. */
+export async function apagarArquivoImagem(app: App, chave: string | null | undefined): Promise<void> {
+  if (!chave) return;
+  try {
+    await (app.storage as any).delete(chave);
+    cache.delete(chave);
+  } catch (err) {
+    app.logger.warn({ err, chave }, "Imagem: falha ao apagar arquivo do armazenamento (ignorada)");
+  }
+}
+
+/** True se a URL é uma URL assinada do nosso próprio armazenamento. */
+export function ehUrlDoArmazenamento(url: string): boolean {
+  return chaveDaUrlAssinada(url) !== null && /specular-app-storage[A-Za-z0-9.-]*\.amazonaws\.com\//.test(url);
+}
+
+/**
+ * Rotina de inicialização, idempotente: preenche pratos.imagem_chave dos pratos sem chave cujo
+ * imagem_url contém "restaurantes/{id do próprio restaurante}/pratos/". Não altera imagem_url
+ * nem apaga nada.
+ */
+export async function preencherChavesDeImagemDosPratos(app: App): Promise<number> {
+  const db = app.db as any;
+  const { sql } = await import("drizzle-orm");
+  await db.execute(sql.raw(`ALTER TABLE "pratos" ADD COLUMN IF NOT EXISTS "imagem_chave" text`));
+
+  const result = await db.execute(
+    sql`SELECT id, restaurante_id, imagem_url FROM pratos
+        WHERE imagem_chave IS NULL AND imagem_url IS NOT NULL AND imagem_url LIKE '%restaurantes/%/pratos/%'`
+  );
+  const linhas: any[] = Array.isArray(result) ? result : (result?.rows ?? []);
+  let preenchidos = 0;
+  for (const l of linhas) {
+    try {
+      const restauranteId = String(l.restaurante_id ?? "");
+      const url = String(l.imagem_url ?? "");
+      if (!restauranteId) continue;
+      const trecho = `restaurantes/${restauranteId}/pratos/`;
+      // O caminho na URL vem codificado (%xx); compara já decodificado, sem os parâmetros após "?"
+      const semParametros = url.split("?")[0];
+      let decodificada: string;
+      try {
+        decodificada = decodeURIComponent(semParametros);
+      } catch {
+        continue;
+      }
+      const i = decodificada.indexOf(trecho);
+      if (i === -1) continue;
+      const chave = decodificada.slice(i);
+      if (chave.length <= trecho.length) continue;
+      await db.execute(sql`UPDATE pratos SET imagem_chave = ${chave} WHERE id = ${l.id} AND imagem_chave IS NULL`);
+      preenchidos++;
+    } catch (err) {
+      app.logger.warn({ err, pratoId: l?.id }, "Imagem: falha ao preencher imagem_chave de um prato (ignorada)");
+    }
+  }
+  if (preenchidos > 0) app.logger.info({ preenchidos }, "Imagem: imagem_chave preenchida em pratos antigos");
+  return preenchidos;
+}

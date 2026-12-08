@@ -3,6 +3,7 @@ import { eq, and, sql } from "drizzle-orm";
 import * as schema from "../db/schema/schema.js";
 import type { App } from "../index.js";
 import { requireAuth as customRequireAuth, requireRole, requireTenant } from "../utils/auth.js";
+import { urlImagemDoPrato, apagarArquivoImagem, ehUrlDoArmazenamento, chaveDaUrlAssinada } from "../utils/imagem-assinada.js";
 import { MAX_IMAGEM_BYTES, detectarImagem, chaveImagemPrato, resolverImagemUrlEntrada } from "../utils/imagem.js";
 
 interface FiscalFields {
@@ -212,6 +213,7 @@ export function registerDishRoutes(app: App) {
             categoriaIdFk: schema.categorias.id,
             categoriaNome: schema.categorias.nome,
             imagemUrl: schema.pratos.imagemUrl,
+            imagemChave: schema.pratos.imagemChave,
             disponivel: schema.pratos.disponivel,
             tempoPreparoMinutos: schema.pratos.tempoPreparoMinutos,
             ncm: schema.pratos.ncm,
@@ -231,13 +233,14 @@ export function registerDishRoutes(app: App) {
 
         app.logger.info({ count: pratos.length }, "Listed pratos");
 
+        const urlsImagem = await Promise.all(pratos.map((p) => urlImagemDoPrato(app, p.imagemUrl, p.imagemChave)));
         return reply.code(200).send(
-          pratos.map((p) => ({
+          pratos.map((p, idx) => ({
             id: p.id,
             nome: p.nome,
             descricao: p.descricao,
             preco: parseFloat(p.preco || "0"),
-            imagem_url: p.imagemUrl,
+            imagem_url: urlsImagem[idx],
             disponivel: p.disponivel,
             categoria_id: p.categoriaId,
             categoria: p.categoriaIdFk && p.categoriaNome ? { id: p.categoriaIdFk, nome: p.categoriaNome } : null,
@@ -520,6 +523,7 @@ export function registerDishRoutes(app: App) {
             categoriaIdFromJoin: schema.categorias.id,
             categoriaNome: schema.categorias.nome,
             imagemUrl: schema.pratos.imagemUrl,
+            imagemChave: schema.pratos.imagemChave,
             disponivel: schema.pratos.disponivel,
             tempoPreparoMinutos: schema.pratos.tempoPreparoMinutos,
             ncm: schema.pratos.ncm,
@@ -541,6 +545,7 @@ export function registerDishRoutes(app: App) {
         }
 
         const p = pratos[0];
+        const urlImagem = await urlImagemDoPrato(app, p.imagemUrl, p.imagemChave);
         return await reply.code(200).send({
           prato: {
             id: p.id,
@@ -549,7 +554,7 @@ export function registerDishRoutes(app: App) {
             preco: p.preco,
             categoriaId: p.categoriaId,
             categoria: p.categoriaIdFromJoin ? { id: p.categoriaIdFromJoin, nome: p.categoriaNome } : null,
-            imagemUrl: p.imagemUrl,
+            imagemUrl: urlImagem,
             disponivel: p.disponivel,
             tempoPreparoMinutos: p.tempoPreparoMinutos,
             ncm: p.ncm,
@@ -718,7 +723,15 @@ export function registerDishRoutes(app: App) {
         if (!imagemEdicao.ok) {
           return await reply.code(400).send({ error: (imagemEdicao as any).erro });
         }
-        if (imagemEdicao.valor !== undefined) updates.imagemUrl = imagemEdicao.valor;
+        if (imagemEdicao.valor !== undefined && imagemEdicao.valor !== existing[0].imagemUrl) {
+          // O app reenvia a URL que recebeu (agora gerada na hora a partir da chave): isso não é troca de foto.
+          const chaveAtual = existing[0].imagemChave;
+          const mesmaFoto = !!chaveAtual && ehUrlDoArmazenamento(imagemEdicao.valor) && chaveDaUrlAssinada(imagemEdicao.valor) === chaveAtual;
+          if (!mesmaFoto) {
+            updates.imagemUrl = imagemEdicao.valor;
+            updates.imagemChave = null; // URL https externa: vale a URL, não a chave
+          }
+        }
 
         if (request.body.disponivel !== undefined) updates.disponivel = request.body.disponivel;
         if (request.body.tempoPreparoMinutos !== undefined) updates.tempoPreparoMinutos = request.body.tempoPreparoMinutos;
@@ -740,6 +753,7 @@ export function registerDishRoutes(app: App) {
           .returning();
 
         app.logger.info({ pratoId: updated.id }, "Prato updated successfully");
+        const urlImagemAtualizada = await urlImagemDoPrato(app, updated.imagemUrl, updated.imagemChave);
 
         return await reply.code(200).send({
           prato: {
@@ -748,7 +762,7 @@ export function registerDishRoutes(app: App) {
             descricao: updated.descricao,
             preco: updated.preco,
             categoriaId: updated.categoriaId,
-            imagemUrl: updated.imagemUrl,
+            imagemUrl: urlImagemAtualizada,
             disponivel: updated.disponivel,
             tempoPreparoMinutos: updated.tempoPreparoMinutos,
             ncm: updated.ncm,
@@ -904,6 +918,7 @@ export function registerDishRoutes(app: App) {
         await app.db.delete(schema.pratos).where(and(eq(schema.pratos.id, request.params.id), eq(schema.pratos.restauranteId, restauranteId)));
 
         app.logger.info({ pratoId: request.params.id }, "Prato deleted successfully");
+        await apagarArquivoImagem(app, existing[0].imagemChave);
 
         return reply.code(204).send();
       } catch (error) {
@@ -1042,14 +1057,24 @@ export function registerDishRoutes(app: App) {
         // Get signed URL for client access
         const { url } = await app.storage.getSignedUrl(uploadedKey);
 
-        // Update prato with image URL (never store base64 or data URIs)
+        const [anterior] = await app.db
+          .select({ imagemChave: schema.pratos.imagemChave })
+          .from(schema.pratos)
+          .where(and(eq(schema.pratos.id, request.params.id), eq(schema.pratos.restauranteId, restauranteId)));
+
+        // Update prato with image URL and key (never store base64 or data URIs)
         const [updated] = await app.db
           .update(schema.pratos)
-          .set({ imagemUrl: url })
+          .set({ imagemUrl: url, imagemChave: uploadedKey })
           .where(and(eq(schema.pratos.id, request.params.id), eq(schema.pratos.restauranteId, restauranteId)))
           .returning();
 
         app.logger.info({ pratoId: request.params.id, chave: uploadedKey }, "Prato photo uploaded successfully");
+
+        // Apaga o arquivo antigo só depois de gravar o novo; falha vai só para o log
+        if (anterior?.imagemChave && anterior.imagemChave !== uploadedKey) {
+          await apagarArquivoImagem(app, anterior.imagemChave);
+        }
 
         return await reply.code(200).send({
           id: updated.id,

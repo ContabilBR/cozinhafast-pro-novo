@@ -1,4 +1,5 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
+import { urlImagemDoPrato } from "../utils/imagem-assinada.js";
 import { eq, sql, desc, and } from "drizzle-orm";
 import * as schema from "../db/schema/schema.js";
 import type { App } from "../index.js";
@@ -155,6 +156,7 @@ export function registerOrderItemRoutes(app: App) {
             pratoNome: schema.pratos.nome,
             pratoDescricao: schema.pratos.descricao,
             pratoImagem: schema.pratos.imagemUrl,
+            pratoImagemChave: schema.pratos.imagemChave,
             mesaNumero: schema.mesas.numero,
             comandaStatus: schema.comandas.status,
             garcomId: schema.comandas.garcomId,
@@ -168,9 +170,10 @@ export function registerOrderItemRoutes(app: App) {
           .orderBy(desc(schema.pedidos.createdAt));
 
         app.logger.info({ count: pedidos.length }, "Pedidos retrieved");
+        const urlsImagem = await Promise.all(pedidos.map((p) => urlImagemDoPrato(app, p.pratoImagem, p.pratoImagemChave)));
 
         return await reply.code(200).send({
-          pedidos: pedidos.map((p) => ({
+          pedidos: pedidos.map((p, idx) => ({
             id: p.id,
             comanda_id: p.comandaId,
             prato_id: p.pratoId,
@@ -181,7 +184,7 @@ export function registerOrderItemRoutes(app: App) {
             created_at: p.createdAt ? new Date(p.createdAt).toISOString() : null,
             prato_nome: p.pratoNome,
             prato_descricao: p.pratoDescricao,
-            prato_imagem: p.pratoImagem,
+            prato_imagem: urlsImagem[idx],
             mesa_numero: p.mesaNumero,
             comanda_status: p.comandaStatus,
             garcom_id: p.garcomId,
