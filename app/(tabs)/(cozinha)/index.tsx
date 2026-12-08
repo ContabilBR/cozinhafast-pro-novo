@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { numeroPedidoTexto } from "@/utils/numeroPedido";
 import {
   View,
   Text,
@@ -40,6 +41,8 @@ import { useRealtime, type RealtimeStatus, type RealtimeEvent } from "@/hooks/us
 import { useKeepAwake } from "expo-keep-awake";
 import { isDelivery, isBalcao, tituloCartao, calcPrazoDelivery, textoAvisoCancelamento } from "@/utils/cozinhaDelivery";
 import { useAuth } from "@/contexts/AuthContext";
+import KitchenStationBanner from "@/components/KitchenStationBanner";
+import ReimprimirButton from "@/components/ReimprimirButton";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -60,6 +63,7 @@ interface ComandaPedido {
 interface Comanda {
   id: string;
   numero_comanda: string;
+  numero_pedido_exibicao?: string | null;
   mesa_numero: number;
   created_at: string;
   garcom_nome: string;
@@ -184,7 +188,7 @@ function KitchenTicketCard({
   );
   const urgentBannerText = urgentBannerParts.length > 0 ? "Atrasado: " + urgentBannerParts.join(", ") : "";
 
-  const comandaCode = item.id.slice(-6).toUpperCase();
+  const comandaCode = numeroPedidoTexto(item);
   const comandaLabel = "#" + comandaCode;
 
   const pendentesCount = activePedidos.filter((p) => p.status === "pendente").length;
@@ -567,6 +571,8 @@ function KitchenTicketCard({
           </Text>
         </View>
 
+        <ReimprimirButton comanda={item} />
+
         {/* Undo toast */}
         {undoToast && (
           <View
@@ -629,7 +635,7 @@ function ComandaCard({ item, index }: { item: Comanda; index: number }) {
     setExpanded((prev) => !prev);
   };
 
-  const comandaCode = item.id.slice(-6).toUpperCase();
+  const comandaCode = numeroPedidoTexto(item);
   const comandaLabel = "#" + comandaCode;
 
   const createdDate = new Date(item.created_at);
@@ -835,6 +841,7 @@ function ComandaCard({ item, index }: { item: Comanda; index: number }) {
             )}
           </View>
         )}
+        <ReimprimirButton comanda={item} />
       </View>
     </Animated.View>
   );
@@ -1149,6 +1156,10 @@ export default function CozinhaScreen() {
           >
             <RefreshCw size={18} color={COLORS.textSecondary} />
           </AnimatedPressable>
+        </View>
+
+        <View style={{ marginBottom: 10 }}>
+          <KitchenStationBanner />
         </View>
 
         {/* Toggle */}

@@ -7,6 +7,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerDishRoutes } from './routes/dishes.js';
 import { registerTableRoutes } from './routes/tables.js';
 import { registerOrderRoutes } from './routes/orders.js';
+import { registerCozinhaTicketsRoutes } from './routes/cozinha-tickets.js';
 import { registerOrderItemRoutes } from './routes/order-items.js';
 import { registerCategoriasRoutes } from './routes/categorias.js';
 import { registerUsuariosRoutes } from './routes/usuarios.js';
@@ -32,7 +33,7 @@ import { registerTransacoesTerminalRoutes } from './routes/transacoes-terminal.j
 import { registerMensagensContatoRoutes } from './routes/mensagens-contato.js';
 import { registerRenovacaoDeImagens } from './utils/imagem-assinada.js';
 import { enableSelectRetry } from './db/withRetry.js';
-import { garantirColunasDeCancelamento, garantirColunasDeModoComanda, garantirColunasContinuasDeDesconto, backfillQrTokens, garantirTabelaReservas, garantirTabelaTransacoesTerminal, garantirTabelaMensagensContato, garantirIndiceUnicoPratoInsumos, garantirFormaPagamentoValeRefeicao } from './db/ensure-schema.js';
+import { garantirColunasDeCancelamento, garantirColunasDeModoComanda, garantirColunasContinuasDeDesconto, backfillQrTokens, garantirTabelaReservas, garantirTabelaTransacoesTerminal, garantirTabelaMensagensContato, garantirIndiceUnicoPratoInsumos, garantirFormaPagamentoValeRefeicao, garantirNumeroPedido, garantirColunasDeImpressao } from './db/ensure-schema.js';
 import { garantirRestauranteIdTexto } from './db/ensure-restaurante-id.js';
 import { garantirPontoInicialHistoricoCusto } from './db/historico-custo.js';
 import { garantirCustoInicialDasFichas } from './db/historico-custo-ficha.js';
@@ -93,6 +94,14 @@ try {
   // Don't exit - this is not critical
 }
 
+// Garante as colunas de impressão (tickets da cozinha em pedidos e impressora do restaurante)
+try {
+  await garantirColunasDeImpressao(app);
+} catch (error) {
+  app.logger.error({ err: error }, 'Failed to ensure print columns');
+  // Don't exit - this is not critical
+}
+
 // Backfill QR tokens for existing mesas (non-critical; handles errors internally)
 await backfillQrTokens(app);
 
@@ -133,6 +142,13 @@ try {
   await garantirFormaPagamentoValeRefeicao(app);
 } catch (error) {
   app.logger.error({ err: error }, 'Failed to ensure vale_refeicao payment form');
+}
+
+// Número de pedido sequencial: contador, colunas e índices (idempotente; só cria o que falta)
+try {
+  await garantirNumeroPedido(app);
+} catch (error) {
+  app.logger.error({ err: error }, 'Failed to ensure numero_pedido structure');
 }
 
 // Ponto inicial do histórico de custo dos insumos (idempotente; só insere o que falta)
@@ -204,6 +220,7 @@ registerAuthRoutes(app);
 registerDishRoutes(app);
 registerTableRoutes(app);
 registerOrderRoutes(app);
+registerCozinhaTicketsRoutes(app);
 registerOrderItemRoutes(app);
 registerCategoriasRoutes(app);
 registerUsuariosRoutes(app);

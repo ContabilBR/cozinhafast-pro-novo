@@ -23,11 +23,13 @@ import { formatCurrency, formatRelativeTime } from "@/utils/helpers";
 import { useAuth } from "@/contexts/AuthContext";
 import { hojeNoAparelho, deslocarDias } from "@/utils/exportacao/periodo";
 import { Plus, Clock, ShoppingBag } from "lucide-react-native";
+import { numeroPedidoCurto } from "@/utils/numeroPedido";
 
 interface ApiComanda {
   id: string;
   mesa_id?: string;
   mesa_numero: number;
+  numero_pedido_exibicao?: string | null;
   mesa_capacidade?: number;
   rotulo?: string | null;
   status: string;
@@ -39,6 +41,8 @@ interface ApiComanda {
   pedidos?: unknown[];
   opened_at?: string;
   created_at?: string;
+  garcom_id?: string | null;
+  garcom_nome?: string | null;
 }
 
 function ComandaCard({ comanda, onPress, index }: { comanda: ApiComanda; onPress: () => void; index: number }) {
@@ -111,6 +115,7 @@ function ComandaCard({ comanda, onPress, index }: { comanda: ApiComanda; onPress
             <View>
               <Text style={{ fontFamily: "Outfit_700Bold", fontSize: 17, color: COLORS.text }}>
                 Mesa {mesaNum}
+                <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 14, color: COLORS.textSecondary }}>{`  ${numeroPedidoCurto(comanda)}`}</Text>
               </Text>
               {typeof comanda.rotulo === "string" && comanda.rotulo.trim().length > 0 ? (
                 <Text
@@ -123,6 +128,14 @@ function ComandaCard({ comanda, onPress, index }: { comanda: ApiComanda; onPress
               <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 13, color: COLORS.textSecondary }}>
                 {itemCountDisplay}
               </Text>
+              {typeof comanda.garcom_nome === "string" && comanda.garcom_nome.trim().length > 0 ? (
+                <Text
+                  numberOfLines={1}
+                  style={{ fontFamily: "Outfit_400Regular", fontSize: 13, color: COLORS.textSecondary }}
+                >
+                  {`Garçom: ${comanda.garcom_nome.trim()}`}
+                </Text>
+              ) : null}
             </View>
           </View>
           <View style={{ backgroundColor: statusColor + "20", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 }}>
@@ -160,6 +173,7 @@ function ComandaCard({ comanda, onPress, index }: { comanda: ApiComanda; onPress
 interface ComandaDiaItem {
   id: string;
   mesa_numero: number | null;
+  numero_pedido_exibicao?: string | null;
   rotulo: string | null;
   garcom_nome: string | null;
   status: string;
@@ -393,6 +407,7 @@ function ComandasPorDia({ bottomPadding }: { bottomPadding: number }) {
           <View style={{ flex: 1 }}>
             <Text style={{ fontFamily: "Outfit_700Bold", fontSize: 17, color: COLORS.text }}>
               Mesa {item.mesa_numero ?? "—"}
+              <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 14, color: COLORS.textSecondary }}>{`  ${numeroPedidoCurto(item)}`}</Text>
               {rotulo ? <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 14, color: COLORS.primary }}>{`  ${rotulo}`}</Text> : null}
             </Text>
             <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 13, color: COLORS.textSecondary, marginTop: 2 }}>
@@ -564,6 +579,8 @@ export default function ComandasScreen() {
   const podeVerPorDia = ["gerente", "administrador", "admin"].includes(papel);
   const [modo, setModo] = useState<"andamento" | "dia">("andamento");
   const porDia = podeVerPorDia && modo === "dia";
+  const [escopo, setEscopo] = useState<"todas" | "minhas">("todas");
+  const meuId = (user as any)?.id != null ? String((user as any).id) : "";
 
   const [comandas, setComandas] = useState<ApiComanda[]>([]);
   const [loading, setLoading] = useState(true);
@@ -599,7 +616,11 @@ export default function ComandasScreen() {
     fetchOrders();
   };
 
-  const abertas = comandas.filter((c) => c.status === "aberta");
+  const visiveis =
+    escopo === "minhas"
+      ? comandas.filter((c) => meuId !== "" && c.garcom_id != null && String(c.garcom_id) === meuId)
+      : comandas;
+  const abertas = visiveis.filter((c) => c.status === "aberta");
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
@@ -687,6 +708,48 @@ export default function ComandasScreen() {
         )}
       </View>
 
+      {!porDia && (
+        <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              backgroundColor: COLORS.surface,
+              borderRadius: 12,
+              padding: 3,
+              borderWidth: 1,
+              borderColor: COLORS.border,
+            }}
+          >
+            {([
+              { v: "todas", l: "Todas" },
+              { v: "minhas", l: "Minhas" },
+            ] as const).map((o) => {
+              const ativo = escopo === o.v;
+              return (
+                <Pressable
+                  key={o.v}
+                  onPress={() => setEscopo(o.v)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: ativo }}
+                  style={{
+                    flex: 1,
+                    minHeight: 40,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 10,
+                    backgroundColor: ativo ? COLORS.primary : "transparent",
+                  }}
+                >
+                  <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 14, color: ativo ? "#fff" : COLORS.textSecondary }}>
+                    {o.l}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
+
       {porDia ? (
         <ComandasPorDia bottomPadding={listPaddingBottom} />
       ) : loading ? (
@@ -709,7 +772,7 @@ export default function ComandasScreen() {
         </View>
       ) : (
         <FlatList
-          data={comandas}
+          data={visiveis}
           renderItem={({ item, index }) => (
             <ComandaCard
               comanda={item}
@@ -740,12 +803,20 @@ export default function ComandasScreen() {
               >
                 <ShoppingBag size={32} color={COLORS.primary} />
               </View>
-              <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 17, color: COLORS.text }}>
-                Nenhuma comanda
-              </Text>
-              <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 14, color: COLORS.textSecondary, textAlign: "center" }}>
-                Abra uma nova comanda tocando no botão abaixo
-              </Text>
+              {escopo === "minhas" ? (
+                <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 17, color: COLORS.text, textAlign: "center" }}>
+                  Você não tem comandas abertas.
+                </Text>
+              ) : (
+                <>
+                  <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 17, color: COLORS.text }}>
+                    Nenhuma comanda
+                  </Text>
+                  <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 14, color: COLORS.textSecondary, textAlign: "center" }}>
+                    Abra uma nova comanda tocando no botão abaixo
+                  </Text>
+                </>
+              )}
             </View>
           }
         />

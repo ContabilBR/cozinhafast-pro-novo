@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { numeroPedidoTexto } from "@/utils/numeroPedido";
 import {
   View,
   Text,
@@ -38,6 +39,7 @@ interface ComandaPedido {
 interface Comanda {
   id: string;
   numero_comanda: string;
+  numero_pedido_exibicao?: string | null;
   mesa_numero: number;
   created_at: string;
   garcom_nome: string;
@@ -380,7 +382,7 @@ export default function FilaCozinhaScreen() {
             </View>
           }
           renderItem={({ item }) => {
-            const comandaCode = item.id.slice(-6).toUpperCase();
+            const comandaCode = numeroPedidoTexto(item);
             const hasAtrasado = item.pedidos.some(isAtrasado);
             const deliveryItem = isDelivery(item);
             const balcaoItem = isBalcao(item);

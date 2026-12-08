@@ -83,6 +83,7 @@ export type ResultadoFechamento =
       tipo: "fechada";
       mesaNumero: number | null;
       rotulo: string | null;
+      numeroPedido: number | null;
       subtotal: number;
       gorjeta: number;
       desconto_valor: number;
@@ -138,6 +139,7 @@ export async function fecharComandaEmTransacao(
       descontoPorNome: schema.comandas.descontoPorNome,
       descontoAplicadoPorNome: schema.comandas.descontoAplicadoPorNome,
       descontoEm: schema.comandas.descontoEm,
+      numeroPedido: schema.comandas.numeroPedido,
     })
     .from(schema.comandas)
     .where(and(eq(schema.comandas.id, comandaId), eq(schema.comandas.restauranteId, restauranteId)))
@@ -263,6 +265,7 @@ export async function fecharComandaEmTransacao(
     mesaId: comanda.mesaId,
     mesaNumero,
     rotulo: comanda.rotulo ?? null,
+    numeroPedido: comanda.numeroPedido ?? null,
     garcomId: comanda.garcomId,
     status: "fechada",
     total: totalFinal.toString(),
@@ -369,6 +372,7 @@ export async function fecharComandaEmTransacao(
     tipo: "fechada",
     mesaNumero,
     rotulo: comanda.rotulo ?? null,
+    numeroPedido: comanda.numeroPedido ?? null,
     subtotal,
     gorjeta: gorjetaValue,
     desconto_valor: descontoEfetivo,
@@ -467,6 +471,7 @@ async function reciboDaComandaJaFechada(
     jaFechada: true,
     mesaNumero: h.mesaNumero ?? null,
     rotulo: h.rotulo ?? null,
+    numeroPedido: h.numeroPedido ?? null,
     subtotal: parseFloat(h.subtotal || "0"),
     gorjeta: parseFloat(h.gorjeta || "0"),
     desconto_valor: parseFloat(h.descontoValor || "0"),

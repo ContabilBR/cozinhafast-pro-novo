@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { numeroPedidoCurto } from "@/utils/numeroPedido";
 import {
   View,
   Text,
@@ -76,6 +77,7 @@ function HistoryCard({ order, index }: { order: Order; index: number }) {
             <View>
               <Text style={{ fontFamily: "Outfit_700Bold", fontSize: 15, color: COLORS.text }}>
                 Mesa {tableNum}
+                <Text style={{ fontFamily: "Outfit_600SemiBold", fontSize: 13, color: COLORS.textSecondary }}>{`  ${numeroPedidoCurto(order)}`}</Text>
               </Text>
               <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 12, color: COLORS.textSecondary }}>
                 {waiter}

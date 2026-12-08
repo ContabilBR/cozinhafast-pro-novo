@@ -9,6 +9,7 @@ import { liberarMesaSeVazia } from "../services/liberar-mesa.js";
 import { lancarItens } from "../services/lancamento-pedidos.js";
 import { subtotalDaComanda, totalDelivery, calcularTotalComandaMesa, calcularTotalComandaMesaComDesconto } from "../services/total-comanda.js";
 import { avaliarTransicao, validarEdicao } from "../services/transicao-pedidos.js";
+import { camposNumeroPedido } from "../services/numero-pedido.js";
 
 // Recalcula e grava o subtotal e o total da comanda depois de mexer num item (item cancelado fica
 // de fora). Mesma regra do cancelamento de item: delivery = subtotal + taxa de entrega (e o pagamento
@@ -95,6 +96,9 @@ export function registerOrderItemRoutes(app: App) {
                     created_at: { type: "string", format: "date-time" },
                     mesa_numero: { type: "number" },
                     comanda_status: { type: "string" },
+                    numero_pedido: { type: ["integer", "null"] },
+                    numero_pedido_exibicao: { type: "string" },
+                    numero_sequencial: { type: "integer" },
                   },
                 },
               },
@@ -154,6 +158,7 @@ export function registerOrderItemRoutes(app: App) {
             mesaNumero: schema.mesas.numero,
             comandaStatus: schema.comandas.status,
             garcomId: schema.comandas.garcomId,
+            numeroPedido: schema.comandas.numeroPedido,
           })
           .from(schema.pedidos)
           .innerJoin(schema.comandas, eq(schema.pedidos.comandaId, schema.comandas.id))
@@ -180,6 +185,8 @@ export function registerOrderItemRoutes(app: App) {
             mesa_numero: p.mesaNumero,
             comanda_status: p.comandaStatus,
             garcom_id: p.garcomId,
+            ...camposNumeroPedido({ id: p.comandaId, numeroPedido: p.numeroPedido }),
+            ...(p.numeroPedido != null ? { numero_sequencial: p.numeroPedido } : {}),
           })),
         });
       } catch (error) {
@@ -959,6 +966,14 @@ export function registerOrderItemRoutes(app: App) {
 
         const updates: any = { ...edicao.campos };
 
+        // Item cujo ticket já saiu: a edição pede um novo ticket, marcado como ALTERADO
+        if (pedido.ticketImpressoEm) {
+          updates.ticketImpressoEm = null;
+          updates.ticketAlterado = true;
+          updates.ticketReservaEm = null;
+          updates.ticketReservaDispositivo = null;
+        }
+
         // Tudo numa transação: trava primeiro a linha da comanda do restaurante e depois o item
         // (mesma ordem do fechamento e do cancelamento), para não haver deadlock nem total fora de sincronia.
         const resultadoEdicao = await (app.db as any).transaction(async (tx: any) => {
@@ -1219,6 +1234,7 @@ export function registerOrderItemRoutes(app: App) {
               closedAt: schema.comandas.closedAt,
               mesaNumero: schema.comandas.mesaNumero,
               rotulo: schema.comandas.rotulo,
+              numeroPedido: schema.comandas.numeroPedido,
               descontoValor: schema.comandas.descontoValor,
               descontoTipo: schema.comandas.descontoTipo,
               descontoMotivo: schema.comandas.descontoMotivo,
@@ -1242,6 +1258,7 @@ export function registerOrderItemRoutes(app: App) {
                 mesaId: comanda.mesaId,
                 mesaNumero: comanda.mesaNumero,
                 rotulo: comanda.rotulo ?? null,
+                numeroPedido: comanda.numeroPedido ?? null,
                 garcomId: comanda.garcomId,
                 status: comanda.status,
                 total: comanda.total as any,

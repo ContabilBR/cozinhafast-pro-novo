@@ -4,6 +4,7 @@ import * as schema from "../db/schema/schema.js";
 import type { App } from "../index.js";
 import { requireAuth as customRequireAuth, requireTenant, requireRole } from "../utils/auth.js";
 import { carregarHistoricoCustoFichas, INSTANTE_FORMATO_SQL } from "../utils/custo-insumo-historico.js";
+import { camposNumeroPedido } from "../services/numero-pedido.js";
 import { obterFusoDaRequisicao, inicioDoDiaLocal, diaLocalDeInstante, fusoSql, type DiaLocal } from "../utils/fuso.js";
 
 type Periodo = "hoje" | "7dias" | "mes" | "personalizado";
@@ -3877,6 +3878,8 @@ LIMIT 5
                         tipo: { type: "string", enum: ["mesa", "delivery"] },
                         mesa_numero: { type: ["integer", "null"] },
                         rotulo: { type: ["string", "null"] },
+                        numero_pedido: { type: ["integer", "null"] },
+                        numero_pedido_exibicao: { type: "string" },
                         aberta_em: { type: "string" },
                         subtotal_parcial: { type: "number" },
                       },
@@ -4108,6 +4111,7 @@ LIMIT 5
                 c.tipo::text AS tipo,
                 c.mesa_numero AS mesa_numero,
                 c.rotulo AS rotulo,
+                c.numero_pedido AS numero_pedido,
                 to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS aberta_em,
                 CAST(c.subtotal AS DECIMAL(10,2)) AS subtotal_parcial
               FROM comandas c
@@ -4446,6 +4450,7 @@ LIMIT 5
                   tipo: (row.tipo || "mesa") as "mesa" | "delivery",
                   mesa_numero: row.mesa_numero || null,
                   rotulo: row.rotulo || null,
+                  ...camposNumeroPedido({ id: row.comanda_id, numeroPedido: row.numero_pedido }),
                   aberta_em: row.aberta_em || "",
                   subtotal_parcial: Number(Number(parseFloat(String(row.subtotal_parcial || 0))).toFixed(2)),
                 }))

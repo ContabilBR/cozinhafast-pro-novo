@@ -56,6 +56,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { App } from "../index.js";
 import * as schema from "../db/schema/schema.js";
 import { realtimeHub } from "../realtime/hub.js";
+import { proximoNumeroPedido } from "./numero-pedido.js";
 
 export const TAMANHO_MAXIMO_NOME_COMANDA = 40;
 
@@ -215,7 +216,8 @@ export async function abrirComandaNaMesa(tx: any, entrada: EntradaAbertura): Pro
     if (jaTem.length > 0) return { tipo: "mesa_ja_tem_comanda" };
   }
 
-  // 3) Grava a comanda
+  // 3) Número do pedido (mesmo transação da comanda) e grava a comanda
+  const numeroPedido = await proximoNumeroPedido(tx, restauranteId);
   const [comanda] = await tx
     .insert(schema.comandas)
     .values({
@@ -226,6 +228,7 @@ export async function abrirComandaNaMesa(tx: any, entrada: EntradaAbertura): Pro
       total: entrada.total,
       restauranteId,
       rotulo,
+      numeroPedido,
     })
     .returning();
 

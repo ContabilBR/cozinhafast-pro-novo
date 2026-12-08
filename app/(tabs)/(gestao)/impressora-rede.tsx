@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, ScrollView, Pressable, TextInput, ActivityIndicator, Platform, Keyboard } from "react-native";
+import { View, Text, ScrollView, Pressable, TextInput, ActivityIndicator, Platform, Keyboard, Switch } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -12,7 +12,10 @@ import {
   getNetworkPrinterConfig,
   saveNetworkPrinterConfig,
   printNetworkDetailed,
+  getKitchenPrintStation,
+  saveKitchenPrintStation,
 } from "@/utils/printer";
+import { buildProductionTicket } from "@/utils/kitchenTicket";
 
 const IP_REGEX = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 
@@ -45,9 +48,14 @@ export default function ImpressoraRedeScreen() {
   const [erroPorta, setErroPorta] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ ok: boolean; texto: string } | null>(null);
   const [imprimindo, setImprimindo] = useState(false);
+  const [estacao, setEstacao] = useState(false);
+  const [imprimindoTicket, setImprimindoTicket] = useState(false);
+  const [resultadoTicket, setResultadoTicket] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [avisoEstacao, setAvisoEstacao] = useState<string | null>(null);
 
   useEffect(() => {
     let vivo = true;
+    getKitchenPrintStation().then((v) => { if (vivo) setEstacao(v); });
     getNetworkPrinterConfig().then((c) => {
       if (!vivo) return;
       setIp(c.ip);
@@ -91,7 +99,7 @@ export default function ImpressoraRedeScreen() {
       await saveNetworkPrinterConfig(cfg);
       setIp(cfg.ip);
       setPorta(String(cfg.port));
-      setResultado({ ok: true, texto: "Configuração salva neste aparelho." });
+      setResultado({ ok: true, texto: "Configuração salva para todo o restaurante." });
     } catch (err: any) {
       setResultado({ ok: false, texto: "Não foi possível salvar: " + (err?.message || "erro desconhecido") });
     }
@@ -114,6 +122,56 @@ export default function ImpressoraRedeScreen() {
       setResultado({ ok: false, texto: "Não foi possível imprimir: " + (err?.message || "erro desconhecido") });
     } finally {
       setImprimindo(false);
+    }
+  };
+
+  const alternarEstacao = async (ligar: boolean) => {
+    setAvisoEstacao(null);
+    if (ligar) {
+      if (Platform.OS !== "android") {
+        setAvisoEstacao("Só é possível ligar no Android.");
+        return;
+      }
+      const salvo = await getNetworkPrinterConfig();
+      if (!IP_REGEX.test(salvo.ip)) {
+        setAvisoEstacao("Salve o IP da impressora antes de ligar.");
+        return;
+      }
+    }
+    try {
+      await saveKitchenPrintStation(ligar);
+      setEstacao(ligar);
+    } catch (err: any) {
+      setAvisoEstacao("Não foi possível salvar: " + (err?.message || "erro desconhecido"));
+    }
+  };
+
+  const imprimirTicketTeste = async () => {
+    Keyboard.dismiss();
+    const cfg = validar();
+    if (!cfg) { setResultadoTicket(null); return; }
+    setImprimindoTicket(true);
+    setResultadoTicket(null);
+    try {
+      await saveNetworkPrinterConfig(cfg);
+      const texto = buildProductionTicket({
+        tipo: "mesa",
+        mesaNumero: 12,
+        garcomNome: "Teste",
+        lancadoEm: new Date(),
+        itens: [
+          { quantidade: 2, nome: "Picanha na chapa com fritas" },
+          { quantidade: 1, nome: "Risoto de camarão", observacao: "Sem cebola, ponto bem firme" },
+        ],
+      });
+      const r = await printNetworkDetailed(texto, PAPER_PROFILE_80);
+      setResultadoTicket(r.ok
+        ? { ok: true, texto: "Ticket de teste enviado para a impressora (" + cfg.ip + ":" + cfg.port + ")." }
+        : { ok: false, texto: r.motivo || "Não foi possível imprimir." });
+    } catch (err: any) {
+      setResultadoTicket({ ok: false, texto: "Não foi possível imprimir: " + (err?.message || "erro desconhecido") });
+    } finally {
+      setImprimindoTicket(false);
     }
   };
 
@@ -147,6 +205,11 @@ export default function ImpressoraRedeScreen() {
             </Text>
           </View>
         )}
+
+        <View style={{ flexDirection: "row", gap: 10, padding: 14, borderRadius: 12, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border }}>
+          <Ionicons name="storefront-outline" size={20} color={COLORS.textSecondary} />
+          <Text style={{ flex: 1, fontFamily: "Outfit_600SemiBold", fontSize: 14, color: COLORS.text }}>Vale para todos os aparelhos do restaurante</Text>
+        </View>
 
         <View>
           <Text style={label}>IP</Text>
@@ -199,6 +262,41 @@ export default function ImpressoraRedeScreen() {
           <View style={{ flexDirection: "row", gap: 10, padding: 14, borderRadius: 12, backgroundColor: resultado.ok ? "#DCFCE7" : "#FEE2E2" }}>
             <Ionicons name={resultado.ok ? "checkmark-circle-outline" : "alert-circle-outline"} size={20} color={resultado.ok ? "#15803D" : "#B91C1C"} />
             <Text style={{ flex: 1, fontFamily: "Outfit_400Regular", fontSize: 14, color: resultado.ok ? "#166534" : "#991B1B" }}>{resultado.texto}</Text>
+          </View>
+        ) : null}
+
+        <View style={{ height: 1, backgroundColor: COLORS.border, marginVertical: 4 }} />
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Text style={{ flex: 1, fontFamily: "Outfit_600SemiBold", fontSize: 15, color: COLORS.text }}>
+            Imprimir os pedidos da cozinha também neste aparelho (cozinheiros já imprimem automaticamente)
+          </Text>
+          <Switch
+            value={estacao}
+            onValueChange={alternarEstacao}
+            disabled={!estacao && Platform.OS !== "android"}
+            accessibilityLabel="Imprimir os pedidos da cozinha também neste aparelho"
+          />
+        </View>
+        <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 13, color: COLORS.textSecondary, marginTop: -8 }}>
+          Imprime automaticamente os pedidos que chegam na cozinha enquanto o app estiver aberto neste aparelho. Cada pedido sai em um só aparelho.
+        </Text>
+        {avisoEstacao ? <Text style={erroTxt}>{avisoEstacao}</Text> : null}
+
+        <Pressable
+          onPress={imprimirTicketTeste}
+          disabled={imprimindoTicket || imprimindo}
+          accessibilityRole="button"
+          style={{ borderRadius: 12, paddingVertical: 14, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8, borderWidth: 1, borderColor: COLORS.primary, opacity: imprimindoTicket || imprimindo ? 0.6 : 1 }}
+        >
+          {imprimindoTicket ? <ActivityIndicator color={COLORS.primary} /> : null}
+          <Text style={{ fontFamily: "Outfit_700Bold", fontSize: 16, color: COLORS.primary }}>{imprimindoTicket ? "Imprimindo..." : "Imprimir ticket de teste"}</Text>
+        </Pressable>
+
+        {resultadoTicket ? (
+          <View style={{ flexDirection: "row", gap: 10, padding: 14, borderRadius: 12, backgroundColor: resultadoTicket.ok ? "#DCFCE7" : "#FEE2E2" }}>
+            <Ionicons name={resultadoTicket.ok ? "checkmark-circle-outline" : "alert-circle-outline"} size={20} color={resultadoTicket.ok ? "#15803D" : "#B91C1C"} />
+            <Text style={{ flex: 1, fontFamily: "Outfit_400Regular", fontSize: 14, color: resultadoTicket.ok ? "#166534" : "#991B1B" }}>{resultadoTicket.texto}</Text>
           </View>
         ) : null}
       </ScrollView>

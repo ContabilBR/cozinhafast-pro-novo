@@ -2,6 +2,7 @@ import type { FastifyRequest, FastifyReply } from "fastify";
 import { sql } from "drizzle-orm";
 import type { App } from "../index.js";
 import { requireAuth as customRequireAuth, requireRole, requireTenant } from "../utils/auth.js";
+import { camposNumeroPedido } from "../services/numero-pedido.js";
 import { obterFusoDaRequisicao, diaLocalDeInstante, fusoSql } from "../utils/fuso.js";
 
 export function registerComandasDiaRoutes(app: App) {
@@ -48,6 +49,8 @@ export function registerComandasDiaRoutes(app: App) {
                     mesa_id: { type: "string", format: "uuid", nullable: true },
                     mesa_numero: { type: "integer", nullable: true },
                     rotulo: { type: "string", nullable: true },
+                    numero_pedido: { type: ["integer", "null"] },
+                    numero_pedido_exibicao: { type: "string" },
                     garcom_nome: { type: "string" },
                     status: { type: "string" },
                     total: { type: "number" },
@@ -156,6 +159,7 @@ export function registerComandasDiaRoutes(app: App) {
               c.mesa_id,
               c.mesa_numero,
               c.rotulo,
+              c.numero_pedido,
               c.garcom_id,
               c.status::text as status,
               c.total,
@@ -179,6 +183,7 @@ export function registerComandasDiaRoutes(app: App) {
               ch.mesa_id,
               ch.mesa_numero,
               ch.rotulo,
+              ch.numero_pedido,
               ch.garcom_id,
               ch.status,
               ch.total,
@@ -203,6 +208,7 @@ export function registerComandasDiaRoutes(app: App) {
               p.mesa_id,
               p.mesa_numero,
               p.rotulo,
+              p.numero_pedido,
               p.garcom_id,
               p.status,
               p.total,
@@ -230,6 +236,7 @@ export function registerComandasDiaRoutes(app: App) {
             w.mesa_id,
             w.mesa_numero,
             w.rotulo,
+            w.numero_pedido,
             w.garcom_id,
             w.status,
             w.total,
@@ -319,6 +326,7 @@ export function registerComandasDiaRoutes(app: App) {
             mesa_id: c.mesa_id,
             mesa_numero: c.mesa_numero,
             rotulo: c.rotulo,
+            ...camposNumeroPedido({ id: c.id, numeroPedido: c.numero_pedido }),
             garcom_nome: c.garcom_nome,
             status: c.status,
             total: Number(c.total),
@@ -365,6 +373,8 @@ export function registerComandasDiaRoutes(app: App) {
               origem: { type: "string", enum: ["viva", "historico"] },
               mesa_numero: { type: "integer", nullable: true },
               rotulo: { type: "string", nullable: true },
+              numero_pedido: { type: ["integer", "null"] },
+              numero_pedido_exibicao: { type: "string" },
               garcom_nome: { type: "string" },
               fechado_por_nome: { type: "string", nullable: true },
               status: { type: "string" },
@@ -484,6 +494,7 @@ export function registerComandasDiaRoutes(app: App) {
             'historico'::text as origem,
             ch.mesa_numero,
             ch.rotulo,
+            ch.numero_pedido,
             ch.garcom_id,
             ch.fechado_por_nome,
             ch.status,
@@ -517,6 +528,7 @@ export function registerComandasDiaRoutes(app: App) {
               'viva'::text as origem,
               c.mesa_numero,
               c.rotulo,
+              c.numero_pedido,
               c.garcom_id,
               NULL as fechado_por_nome,
               c.status::text as status,
@@ -626,6 +638,7 @@ export function registerComandasDiaRoutes(app: App) {
           origem,
           mesa_numero: comanda.mesa_numero,
           rotulo: comanda.rotulo,
+          ...camposNumeroPedido({ id: comanda.id, numeroPedido: comanda.numero_pedido }),
           garcom_nome: comanda.garcom_nome,
           fechado_por_nome: comanda.fechado_por_nome || null,
           status: comanda.status,

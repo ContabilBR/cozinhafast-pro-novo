@@ -1,4 +1,5 @@
 import { TelaComTeclado } from "@/components/TelaComTeclado";
+import { formatarNumeroInteiro } from "@/utils/numeroPedido";
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
@@ -43,11 +44,13 @@ interface ApiPedidoFlat {
   observacao?: string;
   status: "pendente" | "em_preparo" | "pronto" | "entregue" | "cancelado" | string;
   created_at?: string;
+  numero_sequencial?: number;
 }
 
 // Comanda-grouped shape (legacy, kept for fallback)
 interface ApiComanda {
   id: string;
+  numero_sequencial?: number;
   mesa?: { numero: number };
   mesa_numero?: number;
   created_at: string;
@@ -92,7 +95,7 @@ function normalisePedidos(raw: any): GarcomPedido[] {
       const cid = item.comanda_id;
       if (!grouped.has(cid)) {
         grouped.set(cid, {
-          numero_sequencial: seq++,
+          numero_sequencial: Number(item.numero_sequencial) > 0 ? Number(item.numero_sequencial) : seq++,
           comanda_id: cid,
           mesa_numero: item.mesa_numero ?? 0,
           created_at: item.created_at ?? "",
@@ -135,7 +138,7 @@ function normalisePedidos(raw: any): GarcomPedido[] {
     }));
 
     return {
-      numero_sequencial: idx + 1,
+      numero_sequencial: Number(comanda.numero_sequencial) > 0 ? Number(comanda.numero_sequencial) : idx + 1,
       comanda_id: comanda.id,
       mesa_numero: mesaNumero,
       created_at: comanda.created_at,
@@ -654,7 +657,7 @@ function PedidoCard({
       ? "Todos os itens foram cancelados"
       : `${itemCount} ${itemCount === 1 ? "item" : "itens"}` +
         (canceladosCount > 0 ? ` · ${canceladosCount} cancelado${canceladosCount > 1 ? "s" : ""}` : "");
-  const pedidoLabel = `Pedido #${pedido.numero_sequencial}`;
+  const pedidoLabel = `Pedido #${formatarNumeroInteiro(pedido.numero_sequencial) || pedido.numero_sequencial}`;
   const mesaLabel = `Mesa ${pedido.mesa_numero}`;
 
   const [confirmDeleteComandaVisible, setConfirmDeleteComandaVisible] = useState(false);

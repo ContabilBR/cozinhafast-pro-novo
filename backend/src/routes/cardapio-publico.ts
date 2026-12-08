@@ -6,6 +6,7 @@ import { checkRateLimit, increment } from "../utils/rate-limit.js";
 import { abrirComandaNaMesaComPublicacao, type EntradaAbertura, publicarEventoComandaCriada } from "../services/abrir-comanda.js";
 import { lancarItens, publicarEventosPedidosLancados } from "../services/lancamento-pedidos.js";
 import { realtimeHub } from "../realtime/hub.js";
+import { camposNumeroPedido } from "../services/numero-pedido.js";
 import { isValidQrTokenFormat, compareQrTokens } from "../utils/qr-token.js";
 
 const UUID_RE = /^(?:\d{14}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -553,12 +554,12 @@ init()
         let pedidos: any[] = [];
 
         const [comandaAberta] = await db
-          .select({ id: schema.comandas.id, rotulo: schema.comandas.rotulo, subtotal: schema.comandas.subtotal })
+          .select({ id: schema.comandas.id, rotulo: schema.comandas.rotulo, subtotal: schema.comandas.subtotal, numeroPedido: schema.comandas.numeroPedido })
           .from(schema.comandas)
           .where(and(eq(schema.comandas.mesaId, mesa.id), eq(schema.comandas.status, "aberta"), eq(schema.comandas.restauranteId, restauranteId)));
 
         if (comandaAberta) {
-          comanda = { cliente_nome: comandaAberta.rotulo || "Cliente QR", subtotal: parseFloat(comandaAberta.subtotal || "0") };
+          comanda = { cliente_nome: comandaAberta.rotulo || "Cliente QR", subtotal: parseFloat(comandaAberta.subtotal || "0"), ...camposNumeroPedido({ id: comandaAberta.id, numeroPedido: comandaAberta.numeroPedido }) };
           pedidos = await db
             .select({
               id: schema.pedidos.id,

@@ -89,6 +89,7 @@ export async function cancelarPedido(
         createdAt: schema.pedidos.createdAt,
         iniciadoEm: schema.pedidos.iniciadoEm,
         prontoEm: schema.pedidos.prontoEm,
+        ticketImpressoEm: schema.pedidos.ticketImpressoEm,
       })
       .from(schema.pedidos)
       .where(and(eq(schema.pedidos.id, pedidoId), eq(schema.pedidos.restauranteId, restauranteId)));
@@ -180,6 +181,8 @@ export async function cancelarPedido(
           createdAt: achado[0].createdAt,
           iniciadoEm: achado[0].iniciadoEm,
           prontoEm: achado[0].prontoEm,
+          // A cozinha já recebeu o ticket do item original: o de CANCELADO precisa poder sair
+          ticketImpressoEm: achado[0].ticketImpressoEm ?? null,
           canceladoEm: new Date(),
           canceladoPorId: quemCancelou.id,
           canceladoPorNome: quemCancelou.nome,

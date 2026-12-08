@@ -4,6 +4,7 @@ import { Slot } from "expo-router";
 import { useAuth } from "@/contexts/AuthContext";
 import FloatingTabBar, { TabBarItem } from "@/components/FloatingTabBar";
 import { useColors } from "@/hooks/useColors";
+import KitchenPrintStation from "@/components/KitchenPrintStation";
 import { usePratoProntoCount, useDeliveryProntoCount } from "@/hooks/usePratoProntoCount";
 
 // FloatingTabBar centers its pill with 20px margin on each side — the
@@ -82,6 +83,7 @@ export default function TabLayout() {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+      <KitchenPrintStation />
       <Slot />
       <FloatingTabBar tabs={tabs} containerWidth={containerWidth} />
     </View>

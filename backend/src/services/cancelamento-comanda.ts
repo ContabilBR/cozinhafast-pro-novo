@@ -42,6 +42,7 @@ export type ResultadoCancelamentoComanda =
       comandaId: string;
       mesaId: string | null;
       mesaNumero: number | null;
+      numeroPedido: number | null;
       garcomId: string | null;
       status: string;
       total: number;
@@ -76,6 +77,7 @@ export async function cancelarComanda(
         id: schema.comandas.id,
         mesaId: schema.comandas.mesaId,
         mesaNumero: schema.comandas.mesaNumero,
+        numeroPedido: schema.comandas.numeroPedido,
         garcomId: schema.comandas.garcomId,
         tipo: schema.comandas.tipo,
         status: schema.comandas.status,
@@ -225,6 +227,7 @@ export async function cancelarComanda(
         comandaId,
         mesaId: comanda.mesaId ?? null,
         mesaNumero: comanda.mesaNumero ?? null,
+        numeroPedido: comanda.numeroPedido ?? null,
         garcomId: comanda.garcomId ?? null,
         status: "cancelada",
         total,

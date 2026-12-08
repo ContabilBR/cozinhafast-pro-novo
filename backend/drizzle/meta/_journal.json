@@ -449,6 +449,34 @@
       "when": 1795748008411,
       "tag": "20261127025328_forma_pagamento_vale_refeicao",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796651711055,
+      "tag": "20261207135511_fluffy_shiva",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796661057541,
+      "tag": "20261207163057_concerned_black_crow",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796693189121,
+      "tag": "20261208012629_numerous_franklin_storm",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796693626183,
+      "tag": "20261208013346_hesitant_madame_hydra",
+      "breakpoints": true
     }
   ]
 }

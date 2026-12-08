@@ -4,3 +4,4 @@
 - [Verificação de reservas pendente](reservas-verificacao-pendente.md): aguardando aviso de que o login da dev funciona
 - [Estado do fuso horário](fuso-horario-estado.md): etapas 1 e 2a no dev sem aplicar; 2b em diante pendentes
 - [Ordem das migrações](migracoes-ordem-journal.md): produção migra do zero; timestamps fora de ordem quebram o merge
+- [Número do pedido](numero-pedido-estado.md): backend na dev; telas do app e produção pendentes

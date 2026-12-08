@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
+import { numeroPedidoRotulo } from "@/utils/numeroPedido";
 import { View, Text, FlatList, RefreshControl, Animated, Pressable } from "react-native";
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
@@ -24,7 +25,7 @@ interface Entrega {
     taxa_entrega: string;
     created_at: string;
   };
-  comanda: { id: string; total: string; subtotal: string; status?: string };
+  comanda: { id: string; numero_pedido_exibicao?: string | null; total: string; subtotal: string; status?: string };
   itens: Array<{ id: string; status: string; prato_nome?: string; quantidade: number }>;
   itens_ativos: number;
   itens_prontos: number;
@@ -67,7 +68,7 @@ function DeliveryCard({ item, onPress, index }: { item: Entrega; onPress: () => 
       <AnimatedPressable onPress={onPress} style={{ backgroundColor: COLORS.surface, borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 0.5, borderColor: COLORS.surfaceSecondary }}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
           <View style={{ flex: 1, marginRight: 10 }}>
-            <Text style={{ fontSize: 15, fontWeight: "600", color: COLORS.text }}>{e.cliente_nome}</Text>
+            <Text style={{ fontSize: 15, fontWeight: "600", color: COLORS.text }}>{numeroPedidoRotulo({ numero_pedido_exibicao: (e as any).numero_pedido_exibicao, comanda: item.comanda })} · {e.cliente_nome}</Text>
             <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 3 }} numberOfLines={1}>
               <Ionicons name="location-outline" size={12} />
               {" "}

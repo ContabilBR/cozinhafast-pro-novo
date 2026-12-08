@@ -79,6 +79,9 @@ export const restaurante = pgTable("restaurante", {
   // Fuso horário do restaurante (nome IANA do Brasil) e se um administrador ou gerente já o definiu/confirmou
   fusoHorario: text("fuso_horario").default("America/Sao_Paulo").notNull(),
   fusoHorarioConfirmado: boolean("fuso_horario_confirmado").default(false).notNull(),
+  // Impressora de rede da cozinha (IP e porta; 9100 é a porta padrão de impressoras térmicas)
+  impressoraIp: text("impressora_ip"),
+  impressoraPorta: integer("impressora_porta").default(9100),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
@@ -164,10 +167,20 @@ export const comandas = pgTable("comandas", {
   restauranteId: text("restaurante_id").notNull().references(() => restaurante.id, { onDelete: "restrict" }),
   // Nome da comanda (modo individual). Nulo no modo "mesa".
   rotulo: text("rotulo"),
+  // Número de pedido curto e sequencial por restaurante (só para exibição; a chave continua sendo o uuid).
+  // Nulo nas comandas antigas.
+  numeroPedido: integer("numero_pedido"),
 }, (table) => ({
   idxRestauranteIdStatusClosedAt: index("idx_comandas_restaurante_id_status_closed_at").on(table.restauranteId, table.status, table.closedAt),
   idxRestauranteIdCreatedAt: index("idx_comandas_restaurante_id_created_at").on(table.restauranteId, table.createdAt),
+  uqRestauranteNumeroPedido: uniqueIndex("uq_comandas_restaurante_numero_pedido").on(table.restauranteId, table.numeroPedido).where(sql`${table.numeroPedido} IS NOT NULL`),
 }));
+
+// Contador do número de pedido: uma linha por restaurante (último número usado).
+export const contadorNumeroPedido = pgTable("contador_numero_pedido", {
+  restauranteId: text("restaurante_id").primaryKey().references(() => restaurante.id, { onDelete: "restrict" }),
+  ultimoNumero: integer("ultimo_numero").default(0).notNull(),
+});
 
 // Pedidos (Order Items)
 export const pedidos = pgTable("pedidos", {
@@ -191,6 +204,14 @@ export const pedidos = pgTable("pedidos", {
   canceladoAposInicio: boolean("cancelado_apos_inicio"),
   iniciadoEm: timestamp("iniciado_em", { withTimezone: true }),
   prontoEm: timestamp("pronto_em", { withTimezone: true }),
+  // Estação de impressão da cozinha: quando saiu o ticket de produção do item e o ticket de CANCELADO.
+  ticketImpressoEm: timestamp("ticket_impresso_em", { withTimezone: true }),
+  ticketCancelamentoImpressoEm: timestamp("ticket_cancelamento_impresso_em", { withTimezone: true }),
+  // Reserva do ticket para um único aparelho (vence em 60 segundos)
+  ticketReservaEm: timestamp("ticket_reserva_em", { withTimezone: true }),
+  ticketReservaDispositivo: text("ticket_reserva_dispositivo"),
+  // Item já impresso que foi editado: o novo ticket sai marcado como ALTERADO
+  ticketAlterado: boolean("ticket_alterado").default(false),
 }, (table) => ({
   idxRestauranteIdComandaId: index("idx_pedidos_restaurante_id_comanda_id").on(table.restauranteId, table.comandaId),
   idxComandaId: index("idx_pedidos_comanda_id").on(table.comandaId),
@@ -288,8 +309,11 @@ export const comandasHistorico = pgTable("comandas_historico", {
   restauranteId: text("restaurante_id").notNull().references(() => restaurante.id, { onDelete: "restrict" }),
   // Nome da comanda (modo individual). Nulo no modo "mesa".
   rotulo: text("rotulo"),
+  // Número de pedido copiado da comanda (nulo nas antigas).
+  numeroPedido: integer("numero_pedido"),
 }, (table) => ({
   idxRestauranteIdStatusClosedAt: index("idx_comandas_historico_restaurante_id_status_closed_at").on(table.restauranteId, table.status, table.closedAt),
+  uqRestauranteNumeroPedido: uniqueIndex("uq_comandas_historico_restaurante_numero_pedido").on(table.restauranteId, table.numeroPedido).where(sql`${table.numeroPedido} IS NOT NULL`),
 }));
 
 // Pedidos Historico (Archived Order Items)

@@ -12,6 +12,7 @@ import { PAPER_PROFILE_80 } from "@/utils/printer";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReceiptPreview } from "@/components/ReceiptPreview";
 import { CampoMoeda } from "@/components/CampoMoeda";
+import { numeroPedidoTexto, numeroPedidoRotulo } from "@/utils/numeroPedido";
 
 const ETAPA_FLOW = ["pendente", "preparando", "pronto_para_despachar", "saiu_entrega", "entregue"] as const;
 type Etapa = typeof ETAPA_FLOW[number];
@@ -145,7 +146,7 @@ export default function DeliveryDetalhes() {
       }
     }
 
-    const codigo: string = pedidoData.comanda?.codigo || (e.id || "").slice(0, 6);
+    const codigo: string = numeroPedidoTexto({ numero_pedido_exibicao: e?.numero_pedido_exibicao, comanda: pedidoData.comanda }) || (e.id || "").slice(-8).toUpperCase();
     const criadoEm: string = pedidoData.comanda?.created_at || e.created_at || new Date().toISOString();
     const total = parseFloat(pedidoData.comanda?.total || "0");
     const taxaEntrega = parseFloat(e.taxa_entrega || e.taxaEntrega || "0");
@@ -361,7 +362,7 @@ export default function DeliveryDetalhes() {
     <View style={{ flex: 1, backgroundColor: COLORS.background }}>
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 8, flexDirection: "row", alignItems: "center", gap: 12 }}>
         <Pressable onPress={() => { console.log("[DeliveryDetalhes] Back button pressed"); router.back(); }}><Ionicons name="arrow-back" size={24} color={COLORS.text} /></Pressable>
-        <Text style={{ fontSize: 20, fontWeight: "700", color: COLORS.text }}>Pedido #{(e.id || "").slice(0, 6)}</Text>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: COLORS.text }}>{numeroPedidoRotulo({ numero_pedido_exibicao: (e as any).numero_pedido_exibicao, comanda: (data as any)?.comanda }) || "Pedido " + (e.id || "").slice(-8).toUpperCase()}</Text>
       </View>
       <TelaComTeclado contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
         {/* Timeline */}

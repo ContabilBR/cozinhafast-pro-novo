@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { Alert } from "react-native";
 import { BACKEND_URL, saveBearerToken, deleteBearerToken, getBearerToken, setMemoryToken, setSessionInvalidHandler } from "@/utils/api";
+import { refreshNetworkPrinterConfig, clearNetworkPrinterConfigCache } from "@/utils/printer";
 
 export type User = {
   id: string;
@@ -32,6 +33,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     restoreSession();
   }, []);
+
+  // A impressora é do restaurante: busca ao entrar e ao abrir o app; apaga a cópia ao sair.
+  useEffect(() => {
+    if (user?.id) void refreshNetworkPrinterConfig();
+    else if (!isLoading) void clearNetworkPrinterConfigCache();
+  }, [user?.id, isLoading]);
 
   // Sessão expirada durante o uso: mesma saída do signOut, com um aviso único.
   useEffect(() => {
