@@ -86,7 +86,6 @@ function linhaEsq(texto: string): string {
 function cabecalho(data: KitchenTicketData, kind: KitchenTicketKind, profile: PaperProfile): string[] {
   const cols = profile.columns;
   const out: string[] = [];
-  out.push(linhaEsq("=".repeat(cols)));
   out.push(linhaCentro(BOLD("COZINHA")));
   out.push(linhaEsq("=".repeat(cols)));
   if (kind === "cancelamento") out.push(linhaCentro(TALL(BOLD("*** CANCELADO ***"))));
@@ -154,7 +153,6 @@ export function buildKitchenTicket(
 
   out.push("[L]" + totalItens + (totalItens === 1 ? " item" : " itens") + "[R]Impresso as " + horaBrasilia());
   out.push(linhaEsq("=".repeat(cols)));
-  out.push("", "", "", "");
   return out.join("\n");
 }
 

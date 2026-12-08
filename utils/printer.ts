@@ -208,6 +208,36 @@ export async function saveKitchenPrintStation(ligada: boolean): Promise<void> {
   notifyPrinterConfigChanged();
 }
 
+// Avanco de papel antes do corte (mm) na impressora de rede: fica so neste aparelho.
+const NETWORK_FEED_KEY = "@cozinhafast/impressora_rede_avanco_mm";
+export const NETWORK_FEED_DEFAULT_MM = 30;
+export const NETWORK_FEED_MIN_MM = 10;
+export const NETWORK_FEED_MAX_MM = 60;
+
+export function validarAvancoMm(valor: unknown): number | null {
+  const n = Number(valor);
+  if (typeof valor === "string" && valor.trim() === "") return null;
+  if (!Number.isInteger(n) || n < NETWORK_FEED_MIN_MM || n > NETWORK_FEED_MAX_MM) return null;
+  return n;
+}
+
+export async function getNetworkFeedMm(): Promise<number> {
+  try {
+    const raw = await AsyncStorage.getItem(NETWORK_FEED_KEY);
+    const v = raw === null ? null : validarAvancoMm(raw);
+    if (v !== null) return v;
+  } catch (err) {
+    console.log("[printer] Falha ao ler o avanço de papel:", err);
+  }
+  return NETWORK_FEED_DEFAULT_MM;
+}
+
+export async function saveNetworkFeedMm(mm: number): Promise<void> {
+  const v = validarAvancoMm(mm);
+  if (v === null) throw new Error("Avanço fora do intervalo de " + NETWORK_FEED_MIN_MM + " a " + NETWORK_FEED_MAX_MM + " mm.");
+  await AsyncStorage.setItem(NETWORK_FEED_KEY, String(v));
+}
+
 export type NetworkPrintResult = { ok: boolean; motivo?: string };
 
 // Mesma impressao de printNetwork, mas devolvendo o motivo da falha para a tela de configuracao.
@@ -227,9 +257,12 @@ export async function printNetworkDetailed(payload: string, profile?: PaperProfi
       return falha("Módulo de impressora indisponível neste aparelho.", err);
     }
     if (!mod || !mod.printTcp) return falha("Módulo de impressora sem suporte à impressão por rede.");
+    const mmFeedPaper = await getNetworkFeedMm();
     await comTempoLimite(mod.printTcp({
       ip,
       port,
+      autoCut: true,
+      mmFeedPaper,
       timeout: NETWORK_PRINT_TIMEOUT_MS,
       payload: toBluetoothText(payload, profile),
       printerWidthMM: profile ? profile.widthMm : RECEIPT_WIDTH_MM,

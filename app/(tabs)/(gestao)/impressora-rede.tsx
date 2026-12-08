@@ -14,6 +14,12 @@ import {
   printNetworkDetailed,
   getKitchenPrintStation,
   saveKitchenPrintStation,
+  getNetworkFeedMm,
+  saveNetworkFeedMm,
+  validarAvancoMm,
+  NETWORK_FEED_DEFAULT_MM,
+  NETWORK_FEED_MIN_MM,
+  NETWORK_FEED_MAX_MM,
 } from "@/utils/printer";
 import { buildProductionTicket } from "@/utils/kitchenTicket";
 
@@ -52,9 +58,12 @@ export default function ImpressoraRedeScreen() {
   const [imprimindoTicket, setImprimindoTicket] = useState(false);
   const [resultadoTicket, setResultadoTicket] = useState<{ ok: boolean; texto: string } | null>(null);
   const [avisoEstacao, setAvisoEstacao] = useState<string | null>(null);
+  const [avanco, setAvanco] = useState(String(NETWORK_FEED_DEFAULT_MM));
+  const [erroAvanco, setErroAvanco] = useState<string | null>(null);
 
   useEffect(() => {
     let vivo = true;
+    getNetworkFeedMm().then((v) => { if (vivo) setAvanco(String(v)); });
     getKitchenPrintStation().then((v) => { if (vivo) setEstacao(v); });
     getNetworkPrinterConfig().then((c) => {
       if (!vivo) return;
@@ -78,7 +87,16 @@ export default function ImpressoraRedeScreen() {
       setErroPorta("Informe uma porta entre 1 e 65535.");
       ok = false;
     } else setErroPorta(null);
+    if (validarAvancoMm(avanco) === null) {
+      setErroAvanco("Informe um número inteiro de " + NETWORK_FEED_MIN_MM + " a " + NETWORK_FEED_MAX_MM + " mm.");
+      ok = false;
+    } else setErroAvanco(null);
     return ok ? { ip: ipLimpo, port: portaNum } : null;
+  };
+
+  const gravarAvanco = async () => {
+    const v = validarAvancoMm(avanco);
+    if (v !== null) { await saveNetworkFeedMm(v); setAvanco(String(v)); }
   };
 
   if (!isAdmin(user?.role)) {
@@ -97,6 +115,7 @@ export default function ImpressoraRedeScreen() {
     if (!cfg) { setResultado(null); return; }
     try {
       await saveNetworkPrinterConfig(cfg);
+      await gravarAvanco();
       setIp(cfg.ip);
       setPorta(String(cfg.port));
       setResultado({ ok: true, texto: "Configuração salva para todo o restaurante." });
@@ -154,6 +173,7 @@ export default function ImpressoraRedeScreen() {
     setResultadoTicket(null);
     try {
       await saveNetworkPrinterConfig(cfg);
+      await gravarAvanco();
       const texto = buildProductionTicket({
         tipo: "mesa",
         mesaNumero: 12,
@@ -237,6 +257,23 @@ export default function ImpressoraRedeScreen() {
             style={inputStyle(!!erroPorta)}
           />
           {erroPorta ? <Text style={erroTxt}>{erroPorta}</Text> : null}
+        </View>
+
+        <View>
+          <Text style={label}>Avanço antes do corte (mm)</Text>
+          <TextInput
+            value={avanco}
+            onChangeText={(t) => { setAvanco(t); setErroAvanco(null); setResultado(null); setResultadoTicket(null); }}
+            placeholder={String(NETWORK_FEED_DEFAULT_MM)}
+            placeholderTextColor={COLORS.textTertiary}
+            keyboardType="number-pad"
+            accessibilityLabel="Avanço antes do corte em milímetros"
+            style={inputStyle(!!erroAvanco)}
+          />
+          {erroAvanco ? <Text style={erroTxt}>{erroAvanco}</Text> : null}
+          <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 13, color: COLORS.textSecondary, marginTop: 6 }}>
+            Aumente se o fim do ticket sair cortado; diminua se sobrar muito papel em branco embaixo.
+          </Text>
         </View>
 
         <Pressable
