@@ -756,4 +756,140 @@ export function registerRestauranteRoutes(app: App) {
     }
   );
 
+  // GET /api/restaurante/impressora - IP e porta da impressora de rede do restaurante da sessão
+  app.fastify.get(
+    "/api/restaurante/impressora",
+    {
+      schema: {
+        description: "Get the network printer IP and port of the caller's restaurant (empty ip when not configured)",
+        tags: ["restaurante"],
+        response: {
+          200: {
+            type: "object",
+            properties: { impressora_ip: { type: "string" }, impressora_porta: { type: "integer" } },
+          },
+          401: { type: "object", properties: { error: { type: "string" } } },
+          404: { type: "object", properties: { error: { type: "string" } } },
+          500: { type: "object", properties: { error: { type: "string" } } },
+        },
+      },
+    },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const authUser = await customRequireAuth(app, request, reply);
+      if (!authUser) return;
+
+      try {
+        let tenantId: string;
+        try {
+          tenantId = requireTenant(authUser);
+        } catch {
+          return await reply.code(404).send({ error: "Nenhum dado cadastrado" });
+        }
+
+        const result = await app.db
+          .select({ ip: schema.restaurante.impressoraIp, porta: schema.restaurante.impressoraPorta })
+          .from(schema.restaurante)
+          .where(eq(schema.restaurante.id, tenantId))
+          .limit(1);
+
+        if (result.length === 0) {
+          return await reply.code(404).send({ error: "Nenhum dado cadastrado" });
+        }
+
+        return await reply.code(200).send({
+          impressora_ip: result[0].ip ?? "",
+          impressora_porta: result[0].porta ?? 9100,
+        });
+      } catch (error) {
+        app.logger.error({ err: error }, "Failed to get impressora");
+        return await reply.code(500).send({ error: "Internal server error" });
+      }
+    }
+  );
+
+  // PUT /api/restaurante/impressora - gerente e administrador gravam IP e porta; IP vazio apaga a configuração
+  app.fastify.put<{ Body: { impressora_ip?: string | null; impressora_porta?: number | string | null } }>(
+    "/api/restaurante/impressora",
+    {
+      schema: {
+        description: "Set the network printer IP and port of the caller's restaurant (gerente, administrador). Empty ip clears the setting.",
+        tags: ["restaurante"],
+        body: {
+          type: "object",
+          properties: {
+            impressora_ip: { type: ["string", "null"] },
+            impressora_porta: { type: ["integer", "string", "null"] },
+          },
+        },
+        response: {
+          200: {
+            type: "object",
+            properties: { impressora_ip: { type: "string" }, impressora_porta: { type: "integer" } },
+          },
+          400: { type: "object", properties: { error: { type: "string" } } },
+          401: { type: "object", properties: { error: { type: "string" } } },
+          403: { type: "object", properties: { error: { type: "string" } } },
+          404: { type: "object", properties: { error: { type: "string" } } },
+          500: { type: "object", properties: { error: { type: "string" } } },
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Body: { impressora_ip?: string | null; impressora_porta?: number | string | null } }>,
+      reply: FastifyReply
+    ) => {
+      const authUser = await customRequireAuth(app, request, reply);
+      if (!authUser) return;
+      if (!(await requireRole(authUser, ["administrador", "admin", "gerente"], reply))) return;
+
+      try {
+        let tenantId: string;
+        try {
+          tenantId = requireTenant(authUser);
+        } catch {
+          return await reply.code(404).send({ error: "Nenhum dado cadastrado" });
+        }
+
+        const ipBruto = String(request.body?.impressora_ip ?? "").trim();
+        let ip: string | null = null;
+        let porta = 9100;
+
+        if (ipBruto !== "") {
+          const partes = ipBruto.split(".");
+          const ipValido =
+            partes.length === 4 && partes.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
+          if (!ipValido) {
+            return await reply.code(400).send({ error: "IP inválido. Use quatro números de 0 a 255 separados por ponto." });
+          }
+          ip = partes.map((p) => String(Number(p))).join(".");
+
+          const portaBruta = request.body?.impressora_porta;
+          if (portaBruta !== undefined && portaBruta !== null && String(portaBruta).trim() !== "") {
+            const texto = String(portaBruta).trim();
+            const n = Number(texto);
+            if (!/^\d+$/.test(texto) || !Number.isInteger(n) || n < 1 || n > 65535) {
+              return await reply.code(400).send({ error: "Porta inválida. Use um número de 1 a 65535." });
+            }
+            porta = n;
+          }
+        }
+
+        const atualizado = await app.db
+          .update(schema.restaurante)
+          .set({ impressoraIp: ip, impressoraPorta: porta, updatedAt: new Date() })
+          .where(eq(schema.restaurante.id, tenantId))
+          .returning({ id: schema.restaurante.id });
+
+        if (atualizado.length === 0) {
+          return await reply.code(404).send({ error: "Nenhum dado cadastrado" });
+        }
+
+        app.logger.info({ restauranteId: tenantId, configurada: ip !== null }, "Impressora updated");
+        return await reply.code(200).send({ impressora_ip: ip ?? "", impressora_porta: porta });
+      } catch (error) {
+        app.logger.error({ err: error }, "Failed to update impressora");
+        return await reply.code(500).send({ error: "Internal server error" });
+      }
+    }
+  );
 }

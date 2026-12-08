@@ -79,6 +79,9 @@ export const restaurante = pgTable("restaurante", {
   // Fuso horário do restaurante (nome IANA do Brasil) e se um administrador ou gerente já o definiu/confirmou
   fusoHorario: text("fuso_horario").default("America/Sao_Paulo").notNull(),
   fusoHorarioConfirmado: boolean("fuso_horario_confirmado").default(false).notNull(),
+  // Impressora de rede da cozinha (IP e porta; 9100 é a porta padrão de impressoras térmicas)
+  impressoraIp: text("impressora_ip"),
+  impressoraPorta: integer("impressora_porta").default(9100),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

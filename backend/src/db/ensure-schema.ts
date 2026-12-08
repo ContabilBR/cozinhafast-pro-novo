@@ -806,3 +806,61 @@ export async function garantirNumeroPedido(app: App): Promise<void> {
     // Não lança: a subida continua
   }
 }
+
+/**
+ * Impressão dos tickets da cozinha: colunas `pedidos.ticket_impresso_em` e
+ * `pedidos.ticket_cancelamento_impresso_em` (migração 20261207135511_fluffy_shiva) e as colunas da
+ * impressora de rede do restaurante (`restaurante.impressora_ip` e `restaurante.impressora_porta`).
+ * Confere o information_schema e cria só o que falta (ADD COLUMN IF NOT EXISTS). Idempotente.
+ * Não lança erro: se falhar, registra no log e a subida continua.
+ * Devolve quantas colunas foram criadas.
+ */
+const COLUNAS_IMPRESSAO: Array<[tabela: string, coluna: string, definicao: string]> = [
+  ["pedidos", "ticket_impresso_em", "timestamp with time zone"],
+  ["pedidos", "ticket_cancelamento_impresso_em", "timestamp with time zone"],
+  ["restaurante", "impressora_ip", "text"],
+  ["restaurante", "impressora_porta", "integer DEFAULT 9100"],
+];
+
+export async function garantirColunasDeImpressao(app: App): Promise<number> {
+  const db = app.db as any;
+  let criadas = 0;
+
+  try {
+    let existentes: any[] = [];
+    try {
+      const result = await db.execute(
+        sql`SELECT table_name, column_name
+            FROM information_schema.columns
+            WHERE table_schema = current_schema()
+              AND ((table_name = 'pedidos' AND column_name IN ('ticket_impresso_em', 'ticket_cancelamento_impresso_em'))
+                OR (table_name = 'restaurante' AND column_name IN ('impressora_ip', 'impressora_porta')))`
+      );
+      existentes = linhasDe(result);
+    } catch (queryErr) {
+      app.logger.warn({ err: queryErr }, "Failed to query information_schema for print columns - proceeding anyway");
+    }
+
+    const jaExiste = new Set(existentes.map((r: any) => `${r.table_name}.${r.column_name}`));
+
+    for (const [tabela, coluna, definicao] of COLUNAS_IMPRESSAO) {
+      if (jaExiste.has(`${tabela}.${coluna}`)) continue;
+      try {
+        await db.execute(sql.raw(`ALTER TABLE "${tabela}" ADD COLUMN IF NOT EXISTS "${coluna}" ${definicao}`));
+        criadas++;
+      } catch (err) {
+        app.logger.error({ err, tabela, coluna }, "Failed to add missing print column at startup");
+      }
+    }
+
+    if (criadas > 0) {
+      app.logger.warn({ criadas }, "Missing print columns were created at startup");
+    } else {
+      app.logger.debug("Print columns already present");
+    }
+  } catch (err) {
+    app.logger.error({ err }, "Failed to check print columns at startup");
+  }
+
+  return criadas;
+}

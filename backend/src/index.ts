@@ -33,7 +33,7 @@ import { registerTransacoesTerminalRoutes } from './routes/transacoes-terminal.j
 import { registerMensagensContatoRoutes } from './routes/mensagens-contato.js';
 import { registerRenovacaoDeImagens } from './utils/imagem-assinada.js';
 import { enableSelectRetry } from './db/withRetry.js';
-import { garantirColunasDeCancelamento, garantirColunasDeModoComanda, garantirColunasContinuasDeDesconto, backfillQrTokens, garantirTabelaReservas, garantirTabelaTransacoesTerminal, garantirTabelaMensagensContato, garantirIndiceUnicoPratoInsumos, garantirFormaPagamentoValeRefeicao, garantirNumeroPedido } from './db/ensure-schema.js';
+import { garantirColunasDeCancelamento, garantirColunasDeModoComanda, garantirColunasContinuasDeDesconto, backfillQrTokens, garantirTabelaReservas, garantirTabelaTransacoesTerminal, garantirTabelaMensagensContato, garantirIndiceUnicoPratoInsumos, garantirFormaPagamentoValeRefeicao, garantirNumeroPedido, garantirColunasDeImpressao } from './db/ensure-schema.js';
 import { garantirRestauranteIdTexto } from './db/ensure-restaurante-id.js';
 import { garantirPontoInicialHistoricoCusto } from './db/historico-custo.js';
 import { garantirCustoInicialDasFichas } from './db/historico-custo-ficha.js';
@@ -91,6 +91,14 @@ try {
   await garantirColunasContinuasDeDesconto(app);
 } catch (error) {
   app.logger.error({ err: error }, 'Failed to ensure discount columns');
+  // Don't exit - this is not critical
+}
+
+// Garante as colunas de impressão (tickets da cozinha em pedidos e impressora do restaurante)
+try {
+  await garantirColunasDeImpressao(app);
+} catch (error) {
+  app.logger.error({ err: error }, 'Failed to ensure print columns');
   // Don't exit - this is not critical
 }
 
