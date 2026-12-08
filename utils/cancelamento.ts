@@ -12,6 +12,7 @@
  * - Motivo obrigatório; "outro" exige detalhe.
  */
 import { apiPut } from "@/utils/api";
+import { imprimirCozinhaEmSegundoPlano } from "@/utils/imprimirCozinha";
 
 export type MotivoCancelamento =
   | "erro_lancamento"
@@ -140,7 +141,10 @@ export function cancelarComanda(
   if (autorizacao && autorizacao.email.trim() && autorizacao.senha) {
     corpo.autorizacao = { email: autorizacao.email.trim(), senha: autorizacao.senha };
   }
-  return apiPut<unknown>(`/api/comandas/${comandaId}/cancelar`, corpo);
+  return apiPut<unknown>(`/api/comandas/${comandaId}/cancelar`, corpo).then((r) => {
+    imprimirCozinhaEmSegundoPlano(comandaId); // ticket de cancelamento, sem esperar
+    return r;
+  });
 }
 
 /** Cancela o item no servidor. Em caso de erro lança Error com a mensagem do servidor. */
@@ -162,5 +166,8 @@ export function cancelarItem(
   if (autorizacao && autorizacao.email.trim() && autorizacao.senha) {
     corpo.autorizacao = { email: autorizacao.email.trim(), senha: autorizacao.senha };
   }
-  return apiPut<RespostaCancelamento>(`/api/pedidos/${pedidoId}/cancelar`, corpo);
+  return apiPut<RespostaCancelamento>(`/api/pedidos/${pedidoId}/cancelar`, corpo).then((r) => {
+    imprimirCozinhaEmSegundoPlano(r?.comanda_id); // ticket de cancelamento, sem esperar
+    return r;
+  });
 }

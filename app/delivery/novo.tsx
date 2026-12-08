@@ -22,6 +22,7 @@ import { useColors } from "@/hooks/useColors";
 import { AnimatedPressable } from "@/components/AnimatedPressable";
 import { SkeletonLine } from "@/components/SkeletonLoader";
 import { apiGet, apiPost } from "@/utils/api";
+import { imprimirCozinhaEmSegundoPlano } from "@/utils/imprimirCozinha";
 import { formatCurrency, parseBRL } from "@/utils/helpers";
 import { CampoMoeda } from "@/components/CampoMoeda";
 
@@ -915,6 +916,7 @@ export default function NovoDelivery() {
         },
       });
       console.log("[NovoDelivery] Pedido criado com sucesso");
+      imprimirCozinhaEmSegundoPlano(); // sem esperar; imprime o que estiver pendente
       router.back();
     } catch (err: any) {
       console.log("[NovoDelivery] Erro ao criar pedido:", err?.message);
