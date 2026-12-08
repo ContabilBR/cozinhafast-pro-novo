@@ -1,5 +1,6 @@
 import { Alert, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { apiGet, apiPut } from "./api";
 
 // Shared paper geometry for Bluetooth text, on-screen paper and device printing.
 // 40 colunas com fonte B (menor) causaram papel em branco na impressora testada;
@@ -99,24 +100,95 @@ function notifyPrinterConfigChanged() {
   printerConfigListeners.forEach((cb) => { try { cb(); } catch {} });
 }
 
+// A impressora e do restaurante: o IP fica no servidor e vale para todos os aparelhos.
+// O aparelho guarda uma copia (backup) para quando o servidor nao responde.
+let ultimaBuscaEm = 0;
+let buscaEmAndamento: Promise<NetworkPrinterConfig | null> | null = null;
+const REVALIDAR_MS = 60000;
+
+function lerConfig(p: any): NetworkPrinterConfig {
+  const port = Number(p?.port);
+  return { ip: String(p?.ip ?? "").trim(), port: Number.isInteger(port) && port > 0 ? port : NETWORK_PRINTER_DEFAULT_PORT };
+}
+
+async function gravarCache(config: NetworkPrinterConfig): Promise<void> {
+  await AsyncStorage.setItem(NETWORK_PRINTER_KEY, JSON.stringify(config));
+}
+
+// Busca no servidor e atualiza a copia do aparelho. Devolve null se o servidor nao respondeu.
+export async function refreshNetworkPrinterConfig(): Promise<NetworkPrinterConfig | null> {
+  if (buscaEmAndamento) return buscaEmAndamento;
+  buscaEmAndamento = (async () => {
+    try {
+      const r = await apiGet<{ impressora_ip?: string; impressora_porta?: number }>("/api/restaurante/impressora");
+      const config = lerConfig({ ip: r?.impressora_ip, port: r?.impressora_porta });
+      const antes = await lerCache();
+      await gravarCache(config);
+      ultimaBuscaEm = Date.now();
+      if (antes.ip !== config.ip || antes.port !== config.port) notifyPrinterConfigChanged();
+      return config;
+    } catch (err) {
+      console.log("[printer] Servidor sem resposta para a impressora do restaurante; usando a copia do aparelho.");
+      return null;
+    } finally {
+      buscaEmAndamento = null;
+    }
+  })();
+  return buscaEmAndamento;
+}
+
+// Grava no servidor (gerente/administrador). Lanca erro com a mensagem do servidor se recusar.
 export async function saveNetworkPrinterConfig(config: { ip: string; port?: number }): Promise<void> {
   const port = Number.isInteger(config.port) && (config.port as number) > 0 ? (config.port as number) : NETWORK_PRINTER_DEFAULT_PORT;
-  await AsyncStorage.setItem(NETWORK_PRINTER_KEY, JSON.stringify({ ip: String(config.ip ?? "").trim(), port }));
+  const ip = String(config.ip ?? "").trim();
+  const r = await apiPut<{ impressora_ip?: string; impressora_porta?: number }>("/api/restaurante/impressora", {
+    impressora_ip: ip,
+    impressora_porta: port,
+  });
+  await gravarCache(lerConfig({ ip: r?.impressora_ip ?? ip, port: r?.impressora_porta ?? port }));
+  ultimaBuscaEm = Date.now();
   notifyPrinterConfigChanged();
 }
 
-export async function getNetworkPrinterConfig(): Promise<NetworkPrinterConfig> {
+async function lerCache(): Promise<NetworkPrinterConfig> {
   try {
     const raw = await AsyncStorage.getItem(NETWORK_PRINTER_KEY);
-    if (raw) {
-      const p = JSON.parse(raw);
-      const port = Number(p?.port);
-      return { ip: String(p?.ip ?? "").trim(), port: Number.isInteger(port) && port > 0 ? port : NETWORK_PRINTER_DEFAULT_PORT };
-    }
+    if (raw) return lerConfig(JSON.parse(raw));
   } catch (err) {
     console.log("[printer] Falha ao ler a configuracao da impressora de rede:", err);
   }
   return { ip: "", port: NETWORK_PRINTER_DEFAULT_PORT };
+}
+
+export async function getNetworkPrinterConfig(): Promise<NetworkPrinterConfig> {
+  if (Date.now() - ultimaBuscaEm > REVALIDAR_MS) {
+    const doServidor = await refreshNetworkPrinterConfig();
+    if (doServidor) return doServidor;
+    ultimaBuscaEm = Date.now() - REVALIDAR_MS + 10000; // servidor fora: nova tentativa em 10 s
+  }
+  return lerCache();
+}
+
+// Ao sair da conta: apaga a copia (outro restaurante pode entrar neste aparelho).
+export async function clearNetworkPrinterConfigCache(): Promise<void> {
+  ultimaBuscaEm = 0;
+  try { await AsyncStorage.removeItem(NETWORK_PRINTER_KEY); } catch {}
+  notifyPrinterConfigChanged();
+}
+
+// Identificador fixo deste aparelho, gerado uma vez. Usado nas reservas de tickets.
+const DEVICE_ID_KEY = "@cozinhafast/dispositivo_id";
+let deviceIdMemoria: string | null = null;
+export async function getDeviceId(): Promise<string> {
+  if (deviceIdMemoria) return deviceIdMemoria;
+  try {
+    const salvo = await AsyncStorage.getItem(DEVICE_ID_KEY);
+    if (salvo) return (deviceIdMemoria = salvo);
+  } catch {}
+  const novo = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 8);
+  deviceIdMemoria = novo;
+  try { await AsyncStorage.setItem(DEVICE_ID_KEY, novo); } catch {}
+  return novo;
 }
 
 // Opcao "estacao de impressao da cozinha": fica no aparelho (nao no usuario), desligada por padrao.

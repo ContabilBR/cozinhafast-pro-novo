@@ -9,6 +9,7 @@ export type KitchenTicketItem = {
   nome: string;
   observacao?: string | null;
   motivo?: string | null; // so no ticket de cancelamento
+  alterado?: boolean; // item ja impresso que foi editado
 };
 
 export type KitchenTicketData = {
@@ -75,6 +76,7 @@ function cabecalho(data: KitchenTicketData, kind: KitchenTicketKind, profile: Pa
   const cols = profile.columns;
   const out: string[] = [];
   out.push(linhaCentro(BOLD("PRODUCAO")));
+  if (kind === "producao" && data.itens.some((i) => i.alterado)) out.push(linhaCentro(TALL(BOLD("*** ALTERACAO ***"))));
   if (kind === "cancelamento") out.push(linhaCentro(TALL(BOLD("*** CANCELADO ***"))));
   if (kind === "reimpressao") out.push(linhaCentro(BOLD("REIMPRESSAO")));
 
@@ -114,7 +116,7 @@ export function buildKitchenTicket(
     const nome = sanitizeKitchenText(item.nome) || "Prato";
     const prefixo = qtd + "x ";
     // Altura dupla nao reduz as colunas; quebra pelo limite do perfil
-    const linhas = wrapKitchenText(prefixo + nome, cols);
+    const linhas = wrapKitchenText((item.alterado && kind !== "cancelamento" ? "ALTERADO " : "") + prefixo + nome, cols);
     for (const l of linhas) out.push(linhaEsq(TALL(BOLD(l))));
 
     if (kind === "cancelamento") {

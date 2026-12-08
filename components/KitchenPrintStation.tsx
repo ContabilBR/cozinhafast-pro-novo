@@ -1,11 +1,13 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useRef } from "react";
 import { numeroPedidoTexto } from "@/utils/numeroPedido";
 import { AppState, Platform } from "react-native";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRealtime, type RealtimeEvent } from "@/hooks/useRealtime";
-import { apiGet, apiPost } from "@/utils/api";
+import { apiPost } from "@/utils/api";
 import {
   PAPER_PROFILE_80,
+  getDeviceId,
   getKitchenPrintStation,
   getNetworkPrinterConfig,
   onPrinterConfigChanged,
@@ -17,12 +19,14 @@ import { resetKitchenStationState, setKitchenStationRunner, setKitchenStationSta
 // Estacao de impressao da cozinha: sem visual proprio. Fica montada no layout das abas e imprime
 // os tickets pendentes em qualquer aba. Nunca roda duas consultas/impressoes ao mesmo tempo.
 
-const PAPEIS_ESTACAO = ["cozinheiro", "cozinha", "kitchen", "gerente", "administrador", "admin", "manager"];
+const PAPEIS_COZINHA = ["cozinheiro", "cozinha", "kitchen"];
+const PAPEIS_GESTAO = ["gerente", "administrador", "admin", "manager"];
+const FILA_CONFIRMACAO_KEY = "@cozinhafast/tickets_confirmacao_pendente";
 const INTERVALO_MS = 20000;
 const JUNTAR_EVENTOS_MS = 1000;
-const EVENTOS = ["pedido.created", "pedido.status_changed", "delivery.criado"];
+const EVENTOS = ["pedido.created", "pedido.updated", "pedido.status_changed", "delivery.criado"];
 
-type ItemNovo = { id: string; quantidade: number; prato_nome: string; observacao: string | null; created_at: string };
+type ItemNovo = { id: string; quantidade: number; prato_nome: string; observacao: string | null; created_at: string; ticket_alterado?: boolean };
 type ItemCancelado = { id: string; quantidade: number; prato_nome: string; motivo: string | null };
 type ComandaPendente = {
   id: string;
@@ -55,7 +59,7 @@ function montarTickets(comandas: ComandaPendente[]): Ticket[] {
       const dados: KitchenTicketData = {
         ...base,
         lancadoEm: mais_antigo,
-        itens: c.itens_novos.map((i) => ({ quantidade: i.quantidade, nome: i.prato_nome, observacao: i.observacao })),
+        itens: c.itens_novos.map((i) => ({ quantidade: i.quantidade, nome: i.prato_nome, observacao: i.observacao, alterado: !!i.ticket_alterado })),
       };
       tickets.push({ kind: "producao", texto: buildProductionTicket(dados, PAPER_PROFILE_80), itens: c.itens_novos.map((i) => i.id), cancelamentos: [] });
     }
@@ -71,31 +75,82 @@ function montarTickets(comandas: ComandaPendente[]): Ticket[] {
   return tickets;
 }
 
+async function liberar(dispositivo: string, tickets: Ticket[]) {
+  const ids = tickets.flatMap((t) => [...t.itens, ...t.cancelamentos]);
+  if (ids.length === 0) return;
+  try {
+    await apiPost("/api/cozinha/tickets-liberar", { dispositivo, ids });
+  } catch (err: any) {
+    console.log("[estacao] Falha ao liberar tickets (a reserva expira sozinha em 60 s):", err?.message);
+  }
+}
+
 export default function KitchenPrintStation() {
   const { user } = useAuth();
-  const papelOk = Platform.OS === "android" && !!user && PAPEIS_ESTACAO.includes(String(user.role));
+  const papel = String(user?.role ?? "").toLowerCase();
+  const ehCozinha = PAPEIS_COZINHA.includes(papel);
+  const ehGestao = PAPEIS_GESTAO.includes(papel);
+  const papelOk = Platform.OS === "android" && !!user && (ehCozinha || ehGestao);
 
   const rodandoRef = useRef(false);
   const novaRodadaRef = useRef(false);
   const vivoRef = useRef(true);
   const juntarRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Confirmacoes que nao chegaram ao servidor: o ticket saiu na impressora, mas o servidor nao soube.
+  const lerFila = async (): Promise<{ itens: string[]; cancelamentos: string[] }[]> => {
+    try {
+      const raw = await AsyncStorage.getItem(FILA_CONFIRMACAO_KEY);
+      const f = raw ? JSON.parse(raw) : [];
+      return Array.isArray(f) ? f : [];
+    } catch {
+      return [];
+    }
+  };
+  const gravarFila = async (f: { itens: string[]; cancelamentos: string[] }[]) => {
+    try { await AsyncStorage.setItem(FILA_CONFIRMACAO_KEY, JSON.stringify(f)); } catch {}
+  };
+  const confirmar = async (itens: string[], cancelamentos: string[]): Promise<boolean> => {
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      try {
+        await apiPost("/api/cozinha/tickets-impressos", { itens, cancelamentos });
+        return true;
+      } catch (err: any) {
+        console.log("[estacao] Falha ao marcar tickets impressos:", err?.message);
+      }
+    }
+    return false;
+  };
+
   const umaRodada = useCallback(async (): Promise<boolean> => {
-    // Le a configuracao do aparelho a cada rodada: vale na hora o que o gerente salvou.
-    const [ligada, cfg] = await Promise.all([getKitchenPrintStation(), getNetworkPrinterConfig()]);
-    if (!ligada || !cfg.ip) {
+    // Le a configuracao a cada rodada: vale na hora o que o gerente salvou.
+    const [ligada, cfg, dispositivo] = await Promise.all([getKitchenPrintStation(), getNetworkPrinterConfig(), getDeviceId()]);
+    const ativa = Platform.OS === "android" && !!cfg.ip && (ehCozinha || (ehGestao && ligada));
+    if (!ativa) {
       resetKitchenStationState();
       return true;
     }
     setKitchenStationState({ ativa: true });
 
+    // 1) Antes de qualquer coisa, reenvia o que ja foi impresso e ainda nao foi confirmado.
+    const fila = await lerFila();
+    if (fila.length > 0) {
+      const restante: typeof fila = [];
+      for (const c of fila) {
+        if (!(await confirmar(c.itens, c.cancelamentos))) restante.push(c);
+      }
+      await gravarFila(restante);
+      if (restante.length > 0) return false; // nao imprime nada em cima de confirmacao pendente
+    }
+
+    // 2) Reserva os tickets para este aparelho.
     let comandas: ComandaPendente[];
     try {
-      const r = await apiGet<{ comandas: ComandaPendente[] }>("/api/cozinha/tickets-pendentes");
+      const r = await apiPost<{ comandas: ComandaPendente[] }>("/api/cozinha/tickets-reservar", { dispositivo });
       comandas = Array.isArray(r?.comandas) ? r.comandas : [];
     } catch (err: any) {
-      // Falha ao consultar o servidor nao e falha da impressora: tenta de novo na proxima rodada.
-      console.log("[estacao] Falha ao consultar tickets pendentes:", err?.message);
+      // Falha ao falar com o servidor nao e falha da impressora: tenta de novo na proxima rodada.
+      console.log("[estacao] Falha ao reservar tickets:", err?.message);
       return true;
     }
 
@@ -106,29 +161,30 @@ export default function KitchenPrintStation() {
     }
 
     for (let i = 0; i < tickets.length; i++) {
-      if (!vivoRef.current) return true;
+      if (!vivoRef.current) {
+        await liberar(dispositivo, tickets.slice(i));
+        return true;
+      }
       const t = tickets[i];
       const r = await printNetworkDetailed(t.texto, PAPER_PROFILE_80);
       if (!r.ok) {
         console.log("[estacao] Impressao falhou:", r.motivo);
         setKitchenStationState({ semResposta: true, ultimaOk: false, aguardando: tickets.length - i });
-        return false; // nada marcado; a proxima rodada tenta de novo
+        await liberar(dispositivo, tickets.slice(i)); // libera na hora para outro aparelho tentar
+        return false;
       }
-      // Impressao deu certo: so agora avisa o servidor (uma nova tentativa se falhar)
-      let marcado = false;
-      for (let tentativa = 0; tentativa < 2 && !marcado; tentativa++) {
-        try {
-          await apiPost("/api/cozinha/tickets-impressos", { itens: t.itens, cancelamentos: t.cancelamentos });
-          marcado = true;
-        } catch (err: any) {
-          console.log("[estacao] Falha ao marcar tickets impressos:", err?.message);
-        }
-      }
+      // Impressao deu certo: so agora avisa o servidor
+      const marcado = await confirmar(t.itens, t.cancelamentos);
       setKitchenStationState({ semResposta: false, ultimaOk: true, aguardando: tickets.length - i - 1 });
-      if (!marcado) return false; // nao segue para nao imprimir em cima de um servidor fora do ar
+      if (!marcado) {
+        // Ja saiu no papel: guarda para reenviar antes de qualquer nova impressao
+        await gravarFila([...(await lerFila()), { itens: t.itens, cancelamentos: t.cancelamentos }]);
+        await liberar(dispositivo, tickets.slice(i + 1));
+        return false;
+      }
     }
     return true;
-  }, []);
+  }, [ehCozinha, ehGestao]);
 
   const rodar = useCallback(async () => {
     if (rodandoRef.current) {

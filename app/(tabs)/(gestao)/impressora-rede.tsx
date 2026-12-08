@@ -99,7 +99,7 @@ export default function ImpressoraRedeScreen() {
       await saveNetworkPrinterConfig(cfg);
       setIp(cfg.ip);
       setPorta(String(cfg.port));
-      setResultado({ ok: true, texto: "Configuração salva neste aparelho." });
+      setResultado({ ok: true, texto: "Configuração salva para todo o restaurante." });
     } catch (err: any) {
       setResultado({ ok: false, texto: "Não foi possível salvar: " + (err?.message || "erro desconhecido") });
     }
@@ -134,7 +134,7 @@ export default function ImpressoraRedeScreen() {
       }
       const salvo = await getNetworkPrinterConfig();
       if (!IP_REGEX.test(salvo.ip)) {
-        setAvisoEstacao("Salve o IP da impressora antes de ligar a estação.");
+        setAvisoEstacao("Salve o IP da impressora antes de ligar.");
         return;
       }
     }
@@ -206,6 +206,11 @@ export default function ImpressoraRedeScreen() {
           </View>
         )}
 
+        <View style={{ flexDirection: "row", gap: 10, padding: 14, borderRadius: 12, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border }}>
+          <Ionicons name="storefront-outline" size={20} color={COLORS.textSecondary} />
+          <Text style={{ flex: 1, fontFamily: "Outfit_600SemiBold", fontSize: 14, color: COLORS.text }}>Vale para todos os aparelhos do restaurante</Text>
+        </View>
+
         <View>
           <Text style={label}>IP</Text>
           <TextInput
@@ -264,17 +269,17 @@ export default function ImpressoraRedeScreen() {
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <Text style={{ flex: 1, fontFamily: "Outfit_600SemiBold", fontSize: 15, color: COLORS.text }}>
-            Este aparelho é a estação de impressão da cozinha
+            Imprimir os pedidos da cozinha também neste aparelho (cozinheiros já imprimem automaticamente)
           </Text>
           <Switch
             value={estacao}
             onValueChange={alternarEstacao}
             disabled={!estacao && Platform.OS !== "android"}
-            accessibilityLabel="Este aparelho é a estação de impressão da cozinha"
+            accessibilityLabel="Imprimir os pedidos da cozinha também neste aparelho"
           />
         </View>
         <Text style={{ fontFamily: "Outfit_400Regular", fontSize: 13, color: COLORS.textSecondary, marginTop: -8 }}>
-          Imprime automaticamente os pedidos que chegam na cozinha enquanto o app estiver aberto neste aparelho. Use apenas um aparelho por restaurante.
+          Imprime automaticamente os pedidos que chegam na cozinha enquanto o app estiver aberto neste aparelho. Cada pedido sai em um só aparelho.
         </Text>
         {avisoEstacao ? <Text style={erroTxt}>{avisoEstacao}</Text> : null}
 
