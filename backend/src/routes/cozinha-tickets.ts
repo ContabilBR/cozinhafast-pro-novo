@@ -19,6 +19,33 @@ const RESERVA_MS = 60 * 1000;
 const MAX_RESERVA = 50;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const TEXTO_MOTIVO: Record<string, string> = {
+  erro_lancamento: "Erro de lançamento",
+  cliente_desistiu: "Cliente desistiu",
+  item_em_falta: "Item em falta",
+  demora: "Demora no preparo",
+  qualidade: "Problema de qualidade",
+  cliente_nao_atendeu: "Cliente não atendeu",
+  endereco_fora_area: "Endereço fora da área",
+  outro: "Outro",
+};
+
+function textoDoMotivo(codigo: string): string {
+  const conhecido = TEXTO_MOTIVO[codigo];
+  if (conhecido) return conhecido;
+  const t = codigo.replace(/_/g, " ").trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : "";
+}
+
+function motivoLegivel(motivo: string | null, detalhe: string | null): string | null {
+  const codigo = (motivo ?? "").trim();
+  const det = (detalhe ?? "").trim();
+  if (codigo === "outro" && det) return det;
+  const texto = codigo ? textoDoMotivo(codigo) : "";
+  if (det) return texto ? `${texto}: ${det}` : det;
+  return texto || null;
+}
+
 type ImpressosBody = {
   itens?: unknown;
   cancelamentos?: unknown;
@@ -229,7 +256,7 @@ async function listarTickets(
             id: p.id,
             quantidade: Number(p.quantidade) || 0,
             prato_nome: p.pratoNome || "Prato",
-            motivo: p.detalhe ? `${p.motivo ?? "outro"}: ${p.detalhe}` : p.motivo ?? null,
+            motivo: motivoLegivel(p.motivo ?? null, p.detalhe ?? null),
             cancelado_por_nome: p.canceladoPorNome || null,
           })),
       };
