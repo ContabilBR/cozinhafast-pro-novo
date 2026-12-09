@@ -1,4 +1,5 @@
 import { eq, and, sql, not } from "drizzle-orm";
+import { urlImagemDoPrato } from "../utils/imagem-assinada.js";
 import type { FastifyRequest, FastifyReply } from "fastify";
 import type { App } from "../index.js";
 import * as schema from "../db/schema/schema.js";
@@ -200,16 +201,19 @@ init()
         const categorias = await db.select().from(schema.categorias).where(eq(schema.categorias.restauranteId, restauranteId));
         const pratos = await db.select().from(schema.pratos).where(and(eq(schema.pratos.restauranteId, restauranteId), eq(schema.pratos.disponivel, true)));
 
+        const urlsImagem = new Map<string, string | null | undefined>();
+        await Promise.all(pratos.map(async (p: any) => { urlsImagem.set(p.id, await urlImagemDoPrato(app, p.imagemUrl, p.imagemChave)); }));
+
         const cardapio = categorias.map((cat: any) => ({
           categoria: { id: cat.id, nome: cat.nome },
           pratos: pratos.filter((p: any) => p.categoriaId === cat.id).map((p: any) => ({
-            id: p.id, nome: p.nome, descricao: p.descricao, preco: parseFloat(p.preco), imagemUrl: p.imagemUrl,
+            id: p.id, nome: p.nome, descricao: p.descricao, preco: parseFloat(p.preco), imagemUrl: urlsImagem.get(p.id),
           })),
         })).filter((c: any) => c.pratos.length > 0);
 
         const pratosSeemCategoria = pratos.filter((p: any) => !p.categoriaId || !categorias.find((c: any) => c.id === p.categoriaId));
         if (pratosSeemCategoria.length > 0) {
-          cardapio.push({ categoria: { id: "outros", nome: "Outros" }, pratos: pratosSeemCategoria.map((p: any) => ({ id: p.id, nome: p.nome, descricao: p.descricao, preco: parseFloat(p.preco), imagemUrl: p.imagemUrl })) });
+          cardapio.push({ categoria: { id: "outros", nome: "Outros" }, pratos: pratosSeemCategoria.map((p: any) => ({ id: p.id, nome: p.nome, descricao: p.descricao, preco: parseFloat(p.preco), imagemUrl: urlsImagem.get(p.id) })) });
         }
 
         return await reply.code(200).send({ restaurante: rest, cardapio });
@@ -420,7 +424,7 @@ init()
             {
               restauranteId: restaurante_id,
               comandaId: comanda.id,
-              usuario: { id: "qr-publico", role: "garcom" },
+              usuario: { id: "qr-publico", role: "garcom", nome: "Cliente (QR)" },
               itens: itensMapeados,
             },
             realtimeHub,

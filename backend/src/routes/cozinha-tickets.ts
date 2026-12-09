@@ -66,6 +66,7 @@ const RESPOSTA_COMANDAS = {
                 quantidade: { type: "number" },
                 prato_nome: { type: "string" },
                 observacao: { type: ["string", "null"] },
+                lancado_por_nome: { type: ["string", "null"] },
                 created_at: { type: "string", format: "date-time" },
                 ticket_alterado: { type: "boolean" },
               },
@@ -80,6 +81,7 @@ const RESPOSTA_COMANDAS = {
                 quantidade: { type: "number" },
                 prato_nome: { type: "string" },
                 motivo: { type: ["string", "null"] },
+                cancelado_por_nome: { type: ["string", "null"] },
               },
             },
           },
@@ -109,6 +111,7 @@ async function listarTickets(
       quantidade: schema.pedidos.quantidade,
       pratoNome: schema.pratos.nome,
       observacao: schema.pedidos.observacao,
+      lancadoPorNome: schema.pedidos.lancadoPorNome,
       createdAt: schema.pedidos.createdAt,
       alterado: schema.pedidos.ticketAlterado,
     })
@@ -135,6 +138,7 @@ async function listarTickets(
       motivo: schema.pedidos.motivoCancelamento,
       detalhe: schema.pedidos.motivoCancelamentoDetalhe,
       canceladoEm: schema.pedidos.canceladoEm,
+      canceladoPorNome: schema.pedidos.canceladoPorNome,
     })
     .from(schema.pedidos)
     .leftJoin(schema.pratos, eq(schema.pratos.id, schema.pedidos.pratoId))
@@ -215,6 +219,7 @@ async function listarTickets(
             quantidade: Number(p.quantidade) || 0,
             prato_nome: p.pratoNome || "Prato",
             observacao: p.observacao || null,
+            lancado_por_nome: p.lancadoPorNome || null,
             created_at: p.createdAt.toISOString(),
             ticket_alterado: p.alterado === true,
           })),
@@ -225,6 +230,7 @@ async function listarTickets(
             quantidade: Number(p.quantidade) || 0,
             prato_nome: p.pratoNome || "Prato",
             motivo: p.detalhe ? `${p.motivo ?? "outro"}: ${p.detalhe}` : p.motivo ?? null,
+            cancelado_por_nome: p.canceladoPorNome || null,
           })),
       };
     })

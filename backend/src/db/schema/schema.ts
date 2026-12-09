@@ -126,6 +126,7 @@ export const pratos = pgTable("pratos", {
   preco: numeric("preco", { precision: 10, scale: 2 }).notNull(),
   categoriaId: uuid("categoria_id").references(() => categorias.id, { onDelete: "set null" }),
   imagemUrl: text("imagem_url"),
+  imagemChave: text("imagem_chave"),
   disponivel: boolean("disponivel").default(true).notNull(),
   tempoPreparoMinutos: integer("tempo_preparo_min"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -202,6 +203,9 @@ export const pedidos = pgTable("pedidos", {
   motivoCancelamento: text("motivo_cancelamento"),
   motivoCancelamentoDetalhe: text("motivo_cancelamento_detalhe"),
   canceladoAposInicio: boolean("cancelado_apos_inicio"),
+  // Quem lançou o item (usuário logado). Itens antigos ficam vazios; no pedido pelo QR da mesa o id fica vazio.
+  lancadoPorId: text("lancado_por_id"),
+  lancadoPorNome: text("lancado_por_nome"),
   iniciadoEm: timestamp("iniciado_em", { withTimezone: true }),
   prontoEm: timestamp("pronto_em", { withTimezone: true }),
   // Estação de impressão da cozinha: quando saiu o ticket de produção do item e o ticket de CANCELADO.

@@ -15,6 +15,7 @@ import { validarAutorizacaoGerente } from "../services/autorizacao-gerente.js";
 import { MOTIVOS_CANCELAMENTO, ehGestor } from "../services/cancelamento-pedido.js";
 import { compare } from "bcryptjs";
 import { increment, getCount, resetKey } from "../utils/rate-limit.js";
+import { urlImagemDoPrato } from "../utils/imagem-assinada.js";
 import { camposNumeroPedido, formatarNumeroPedido } from "../services/numero-pedido.js";
 
 interface CreateComandaBody {
@@ -447,6 +448,8 @@ export function registerOrderRoutes(app: App) {
               observacao: item.observacao || null,
               status: "pendente" as any,
               restauranteId,
+              lancadoPorId: authUser.id,
+              lancadoPorNome: authUser.name || null,
             }));
 
             await tx
@@ -635,6 +638,7 @@ export function registerOrderRoutes(app: App) {
             pratoId: schema.pedidos.pratoId,
             pratoNome: schema.pratos.nome,
             imagemUrl: schema.pratos.imagemUrl,
+            imagemChave: schema.pratos.imagemChave,
             quantidade: schema.pedidos.quantidade,
             precoUnitario: schema.pedidos.precoUnitario,
             observacao: schema.pedidos.observacao,
@@ -646,6 +650,7 @@ export function registerOrderRoutes(app: App) {
           .where(eq(schema.pedidos.comandaId, request.params.id));
 
         app.logger.info({ comandaId: request.params.id, itemsCount: pedidos_data.length }, "Comanda retrieved successfully");
+        const urlsImagem = await Promise.all(pedidos_data.map((p) => urlImagemDoPrato(app, p.imagemUrl, p.imagemChave)));
 
         return await reply.code(200).send({
           id: c.id,
@@ -664,7 +669,7 @@ export function registerOrderRoutes(app: App) {
           mesa: {
             numero: c.mesaNumero,
           },
-          pedidos: pedidos_data.map((p) => ({
+          pedidos: pedidos_data.map((p, idx) => ({
             id: p.id,
             prato_id: p.pratoId,
             quantidade: p.quantidade,
@@ -674,7 +679,7 @@ export function registerOrderRoutes(app: App) {
             created_at: p.createdAt.toISOString(),
             prato: {
               nome: p.pratoNome,
-              imagem_url: p.imagemUrl,
+              imagem_url: urlsImagem[idx],
             },
           })),
         });
@@ -832,6 +837,8 @@ export function registerOrderRoutes(app: App) {
               observacao: item.observacao || null,
               status: "pendente" as any,
               restauranteId,
+              lancadoPorId: authUser.id,
+              lancadoPorNome: authUser.name || null,
             }))
           )
           .returning();
@@ -2140,7 +2147,8 @@ export function registerOrderRoutes(app: App) {
             p.created_at,
             pr.nome AS prato_nome,
             pr.descricao AS prato_descricao,
-            pr.imagem_url AS prato_imagem
+            pr.imagem_url AS prato_imagem,
+            pr.imagem_chave AS prato_imagem_chave
           FROM pedidos p
           LEFT JOIN pratos pr ON p.prato_id = pr.id
           WHERE p.comanda_id = ${comandaId} AND p.restaurante_id = ${restauranteId}
@@ -2150,6 +2158,7 @@ export function registerOrderRoutes(app: App) {
         const pedidosResult = await (app.db as any).execute(pedidosQuery) as any[];
 
         app.logger.info({ comandaId, pedidoCount: pedidosResult.length }, "Comanda and pedidos retrieved");
+        const urlsImagemMesa = await Promise.all(pedidosResult.map((p: any) => urlImagemDoPrato(app, p.prato_imagem, p.prato_imagem_chave)));
 
         await reply.code(200).send({
           comanda: {
@@ -2167,12 +2176,12 @@ export function registerOrderRoutes(app: App) {
             desconto_valor: Number(comandaRow.desconto_valor || 0),
             desconto_tipo: comandaRow.desconto_tipo ?? null,
             desconto_motivo: comandaRow.desconto_motivo ?? null,
-            pedidos: pedidosResult.map((p: any) => ({
+            pedidos: pedidosResult.map((p: any, idx: number) => ({
               id: p.id,
               prato_id: p.prato_id,
               prato_nome: p.prato_nome,
               prato_descricao: p.prato_descricao,
-              prato_imagem: p.prato_imagem,
+              prato_imagem: urlsImagemMesa[idx],
               quantidade: p.quantidade,
               preco_unitario: p.preco_unitario,
               observacao: p.observacao,
