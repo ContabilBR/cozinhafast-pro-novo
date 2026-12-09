@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Platform, Pressable, Text, View, ActivityIndicator } from "react-native";
-import { PAPER_PROFILE_80, getNetworkPrinterConfig, onPrinterConfigChanged, printNetworkDetailed } from "@/utils/printer";
+import { PAPER_PROFILE_KITCHEN_80, getNetworkPrinterConfig, onPrinterConfigChanged, printNetworkDetailed } from "@/utils/printer";
 import { numeroPedidoTexto } from "@/utils/numeroPedido";
 import { buildReprintTicket, type KitchenTicketData } from "@/utils/kitchenTicket";
 
@@ -57,7 +57,7 @@ export default function ReimprimirButton({ comanda }: { comanda: ReimprimirComan
         lancadoEm: comanda.created_at,
         itens: itens.map((p) => ({ quantidade: p.quantidade, nome: p.prato_nome, observacao: p.observacao })),
       };
-      const r = await printNetworkDetailed(buildReprintTicket(dados, PAPER_PROFILE_80), PAPER_PROFILE_80);
+      const r = await printNetworkDetailed(buildReprintTicket(dados, PAPER_PROFILE_KITCHEN_80), PAPER_PROFILE_KITCHEN_80);
       setMsg(r.ok ? { ok: true, texto: "Ticket enviado" } : { ok: false, texto: r.motivo || "Não foi possível imprimir." });
     } catch (err: any) {
       setMsg({ ok: false, texto: "Não foi possível imprimir: " + (err?.message || "erro desconhecido") });

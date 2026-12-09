@@ -9,6 +9,7 @@ import { isAdmin } from "@/utils/helpers";
 import {
   NETWORK_PRINTER_DEFAULT_PORT,
   PAPER_PROFILE_80,
+  PAPER_PROFILE_KITCHEN_80,
   getNetworkPrinterConfig,
   saveNetworkPrinterConfig,
   printNetworkDetailed,
@@ -184,7 +185,7 @@ export default function ImpressoraRedeScreen() {
           { quantidade: 1, nome: "Risoto de camarão", observacao: "Sem cebola, ponto bem firme" },
         ],
       });
-      const r = await printNetworkDetailed(texto, PAPER_PROFILE_80);
+      const r = await printNetworkDetailed(texto, PAPER_PROFILE_KITCHEN_80);
       setResultadoTicket(r.ok
         ? { ok: true, texto: "Ticket de teste enviado para a impressora (" + cfg.ip + ":" + cfg.port + ")." }
         : { ok: false, texto: r.motivo || "Não foi possível imprimir." });

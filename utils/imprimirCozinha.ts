@@ -3,7 +3,7 @@ import { Platform, ToastAndroid } from "react-native";
 import { apiPost } from "@/utils/api";
 import { numeroPedidoTexto } from "@/utils/numeroPedido";
 import {
-  PAPER_PROFILE_80,
+  PAPER_PROFILE_KITCHEN_80,
   getDeviceId,
   getKitchenPrintStation,
   getNetworkPrinterConfig,
@@ -72,7 +72,7 @@ function montarTickets(comandas: ComandaPendente[]): Ticket[] {
         lancadoEm: mais_antigo,
         itens: c.itens_novos.map((i) => ({ quantidade: i.quantidade, nome: i.prato_nome, observacao: i.observacao, alterado: !!i.ticket_alterado })),
       };
-      tickets.push({ kind: "producao", texto: buildProductionTicket(dados, PAPER_PROFILE_80), itens: c.itens_novos.map((i) => i.id), cancelamentos: [] });
+      tickets.push({ kind: "producao", texto: buildProductionTicket(dados, PAPER_PROFILE_KITCHEN_80), itens: c.itens_novos.map((i) => i.id), cancelamentos: [] });
     }
     if (c.cancelamentos.length > 0) {
       const dados: KitchenTicketData = {
@@ -80,7 +80,7 @@ function montarTickets(comandas: ComandaPendente[]): Ticket[] {
         lancadoEm: new Date(),
         itens: c.cancelamentos.map((i) => ({ quantidade: i.quantidade, nome: i.prato_nome, motivo: i.motivo })),
       };
-      tickets.push({ kind: "cancelamento", texto: buildCancellationTicket(dados, PAPER_PROFILE_80), itens: [], cancelamentos: c.cancelamentos.map((i) => i.id) });
+      tickets.push({ kind: "cancelamento", texto: buildCancellationTicket(dados, PAPER_PROFILE_KITCHEN_80), itens: [], cancelamentos: c.cancelamentos.map((i) => i.id) });
     }
   }
   return tickets;
@@ -173,7 +173,7 @@ async function umaRodada(opcoes: OpcoesImpressaoCozinha): Promise<ResultadoImpre
       return { ok: true, impressoraFalhou: false };
     }
     const t = tickets[i];
-    const r = await printNetworkDetailed(t.texto, PAPER_PROFILE_80);
+    const r = await printNetworkDetailed(t.texto, PAPER_PROFILE_KITCHEN_80);
     if (!r.ok) {
       console.log("[impressao] Impressao falhou:", r.motivo);
       if (estacao) setKitchenStationState({ semResposta: true, ultimaOk: false, aguardando: tickets.length - i });

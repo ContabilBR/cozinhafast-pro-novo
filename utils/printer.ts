@@ -27,6 +27,11 @@ export const PAPER_PROFILE_58: PaperProfile = {
 export const PAPER_PROFILE_80: PaperProfile = {
   nome: "80 mm", widthMm: 80, columns: 48, fontB: false, lineSpacingDots: RECEIPT_LINE_SPACING_DOTS,
 };
+// Tickets da cozinha: igual ao de 80 mm (48 colunas, fonte padrao, nunca a fonte B), com mais espaco entre linhas.
+export const KITCHEN_LINE_SPACING_DOTS = 40;
+export const PAPER_PROFILE_KITCHEN_80: PaperProfile = {
+  ...PAPER_PROFILE_80, nome: "80 mm cozinha", lineSpacingDots: KITCHEN_LINE_SPACING_DOTS,
+};
 
 // Tempo limite do lado do app: a parte nativa da biblioteca nem sempre responde (ex.: pedido de permissao Bluetooth que nunca devolve).
 export const PRINT_APP_TIMEOUT_MS = 15000;

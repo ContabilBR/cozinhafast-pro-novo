@@ -1,4 +1,4 @@
-import { PAPER_PROFILE_80, type PaperProfile } from "@/utils/printer";
+import { PAPER_PROFILE_KITCHEN_80, type PaperProfile } from "@/utils/printer";
 
 // Tickets de producao da cozinha (perfil de 80 mm, 48 colunas, fonte padrao; nunca a fonte B).
 // Marcacoes da biblioteca: [C]/[L] alinham a linha, <font size='tall'> e altura dupla, <b> e negrito.
@@ -109,6 +109,7 @@ function cabecalho(data: KitchenTicketData, kind: KitchenTicketKind, profile: Pa
     if (rot) for (const l of wrapKitchenText("Comanda: " + rot, cols)) out.push(linhaEsq(l));
   }
 
+  out.push("");
   const garcom = sanitizeKitchenText(data.garcomNome);
   const quando = dataHoraBrasilia(data.lancadoEm);
   const esq = garcom ? "Garcom: " + garcom : "";
@@ -124,15 +125,17 @@ function cabecalho(data: KitchenTicketData, kind: KitchenTicketKind, profile: Pa
 export function buildKitchenTicket(
   data: KitchenTicketData,
   kind: KitchenTicketKind = "producao",
-  profile: PaperProfile = PAPER_PROFILE_80,
+  profile: PaperProfile = PAPER_PROFILE_KITCHEN_80,
 ): string {
   const cols = profile.columns;
   const sep = linhaEsq("-".repeat(cols));
   const out = cabecalho(data, kind, profile);
   out.push(sep);
+  out.push("");
 
   let totalItens = 0;
-  for (const item of data.itens) {
+  data.itens.forEach((item, idx) => {
+    if (idx > 0) out.push("", sep, "");
     const qtd = Math.max(0, Math.round(Number(item.quantidade) || 0));
     totalItens += qtd;
     const nome = (sanitizeKitchenText(item.nome) || "Prato").toUpperCase();
@@ -148,17 +151,17 @@ export function buildKitchenTicket(
       const obs = sanitizeKitchenText(item.observacao);
       if (obs) for (const l of wrapKitchenText("> " + obs, cols - 3)) out.push(linhaEsq("   " + BOLD(l)));
     }
-    out.push(sep);
-  }
+  });
 
+  out.push("");
   out.push("[L]" + totalItens + (totalItens === 1 ? " item" : " itens") + "[R]Impresso as " + horaBrasilia());
   out.push(linhaEsq("=".repeat(cols)));
   return out.join("\n");
 }
 
-export const buildProductionTicket = (data: KitchenTicketData, profile: PaperProfile = PAPER_PROFILE_80) =>
+export const buildProductionTicket = (data: KitchenTicketData, profile: PaperProfile = PAPER_PROFILE_KITCHEN_80) =>
   buildKitchenTicket(data, "producao", profile);
-export const buildCancellationTicket = (data: KitchenTicketData, profile: PaperProfile = PAPER_PROFILE_80) =>
+export const buildCancellationTicket = (data: KitchenTicketData, profile: PaperProfile = PAPER_PROFILE_KITCHEN_80) =>
   buildKitchenTicket(data, "cancelamento", profile);
-export const buildReprintTicket = (data: KitchenTicketData, profile: PaperProfile = PAPER_PROFILE_80) =>
+export const buildReprintTicket = (data: KitchenTicketData, profile: PaperProfile = PAPER_PROFILE_KITCHEN_80) =>
   buildKitchenTicket(data, "reimpressao", profile);
