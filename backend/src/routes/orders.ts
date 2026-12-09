@@ -448,6 +448,8 @@ export function registerOrderRoutes(app: App) {
               observacao: item.observacao || null,
               status: "pendente" as any,
               restauranteId,
+              lancadoPorId: authUser.id,
+              lancadoPorNome: authUser.name || null,
             }));
 
             await tx
@@ -835,6 +837,8 @@ export function registerOrderRoutes(app: App) {
               observacao: item.observacao || null,
               status: "pendente" as any,
               restauranteId,
+              lancadoPorId: authUser.id,
+              lancadoPorNome: authUser.name || null,
             }))
           )
           .returning();

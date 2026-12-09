@@ -192,6 +192,8 @@ export function registerDeliveryRoutes(app: App) {
               observacao: item.observacao,
               status: "pendente",
               restauranteId,
+              lancadoPorId: authUser.id,
+              lancadoPorNome: authUser.name || null,
             });
           }
 

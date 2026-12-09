@@ -424,7 +424,7 @@ init()
             {
               restauranteId: restaurante_id,
               comandaId: comanda.id,
-              usuario: { id: "qr-publico", role: "garcom" },
+              usuario: { id: "qr-publico", role: "garcom", nome: "Cliente (QR)" },
               itens: itensMapeados,
             },
             realtimeHub,

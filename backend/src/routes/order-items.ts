@@ -269,7 +269,7 @@ export function registerOrderItemRoutes(app: App) {
         const resultado = await lancarItens(app, {
           restauranteId,
           comandaId,
-          usuario: { id: session.id, role: session.role },
+          usuario: { id: session.id, role: session.role, nome: session.name },
           itens: [{ pratoId, quantidade: request.body.quantidade ?? 1, observacao: request.body.observacao ?? null }],
         });
 

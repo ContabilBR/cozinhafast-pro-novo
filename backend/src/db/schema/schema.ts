@@ -203,6 +203,9 @@ export const pedidos = pgTable("pedidos", {
   motivoCancelamento: text("motivo_cancelamento"),
   motivoCancelamentoDetalhe: text("motivo_cancelamento_detalhe"),
   canceladoAposInicio: boolean("cancelado_apos_inicio"),
+  // Quem lançou o item (usuário logado). Itens antigos ficam vazios; no pedido pelo QR da mesa o id fica vazio.
+  lancadoPorId: text("lancado_por_id"),
+  lancadoPorNome: text("lancado_por_nome"),
   iniciadoEm: timestamp("iniciado_em", { withTimezone: true }),
   prontoEm: timestamp("pronto_em", { withTimezone: true }),
   // Estação de impressão da cozinha: quando saiu o ticket de produção do item e o ticket de CANCELADO.

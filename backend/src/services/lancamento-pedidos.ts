@@ -38,7 +38,7 @@ export interface ItemLancamento {
 export interface EntradaLancamento {
   restauranteId: string;
   comandaId: string;
-  usuario: { id: string; role: string };
+  usuario: { id: string; role: string; nome?: string | null };
   itens: ItemLancamento[];
 }
 
@@ -198,6 +198,8 @@ export async function lancarItens(
           observacao: item.observacao?.trim() ? item.observacao.trim() : null,
           status: "pendente" as any,
           restauranteId,
+          lancadoPorId: usuario.id === "qr-publico" ? null : usuario.id,
+          lancadoPorNome: usuario.id === "qr-publico" ? "Cliente (QR)" : usuario.nome?.trim() || null,
         }))
       )
       .returning();
