@@ -20,8 +20,8 @@ import { resetKitchenStationState, setKitchenStationState } from "@/utils/kitche
 const FILA_CONFIRMACAO_KEY = "@cozinhafast/tickets_confirmacao_pendente";
 export const MENSAGEM_IMPRESSORA_SEM_RESPOSTA = "Pedido enviado. A impressora da cozinha não respondeu.";
 
-type ItemNovo = { id: string; quantidade: number; prato_nome: string; observacao: string | null; created_at: string; ticket_alterado?: boolean };
-type ItemCancelado = { id: string; quantidade: number; prato_nome: string; motivo: string | null };
+type ItemNovo = { id: string; quantidade: number; prato_nome: string; observacao: string | null; created_at: string; ticket_alterado?: boolean; lancado_por_nome?: string | null };
+type ItemCancelado = { id: string; quantidade: number; prato_nome: string; motivo: string | null; cancelado_por_nome?: string | null };
 type ComandaPendente = {
   id: string;
   tipo: string;
@@ -67,16 +67,21 @@ function montarTickets(comandas: ComandaPendente[]): Ticket[] {
     };
     if (c.itens_novos.length > 0) {
       const mais_antigo = c.itens_novos.reduce((m, i) => (new Date(i.created_at).getTime() < new Date(m).getTime() ? i.created_at : m), c.itens_novos[0].created_at);
+      const lancador = (c.itens_novos[0].lancado_por_nome ?? "").trim();
       const dados: KitchenTicketData = {
         ...base,
+        garcomNome: lancador && lancador !== "Cliente (QR)" ? lancador : c.garcom_nome,
+        linhaResponsavel: lancador === "Cliente (QR)" ? "Pedido: Cliente (QR)" : null,
         lancadoEm: mais_antigo,
         itens: c.itens_novos.map((i) => ({ quantidade: i.quantidade, nome: i.prato_nome, observacao: i.observacao, alterado: !!i.ticket_alterado })),
       };
       tickets.push({ kind: "producao", texto: buildProductionTicket(dados, PAPER_PROFILE_KITCHEN_80), itens: c.itens_novos.map((i) => i.id), cancelamentos: [] });
     }
     if (c.cancelamentos.length > 0) {
+      const cancelador = (c.cancelamentos[0].cancelado_por_nome ?? "").trim();
       const dados: KitchenTicketData = {
         ...base,
+        linhaResponsavel: cancelador ? "Cancelado por: " + cancelador : null,
         lancadoEm: new Date(),
         itens: c.cancelamentos.map((i) => ({ quantidade: i.quantidade, nome: i.prato_nome, motivo: i.motivo })),
       };

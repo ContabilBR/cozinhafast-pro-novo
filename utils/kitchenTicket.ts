@@ -19,6 +19,8 @@ export type KitchenTicketData = {
   numeroComanda?: string | null; // numero do pedido (mesa e delivery)
   clienteNome?: string | null;
   garcomNome?: string | null;
+  /** Texto completo da linha do responsavel ("Cancelado por: Ana"); sem ele, vale "Garcom: <garcomNome>". */
+  linhaResponsavel?: string | null;
   lancadoEm?: Date | string | number | null; // hora do lancamento
   itens: KitchenTicketItem[];
 };
@@ -112,7 +114,8 @@ function cabecalho(data: KitchenTicketData, kind: KitchenTicketKind, profile: Pa
   out.push("");
   const garcom = sanitizeKitchenText(data.garcomNome);
   const quando = dataHoraBrasilia(data.lancadoEm);
-  const esq = garcom ? "Garcom: " + garcom : "";
+  const linha = sanitizeKitchenText(data.linhaResponsavel);
+  const esq = linha || (garcom ? "Garcom: " + garcom : "");
   if (!esq) out.push("[R]" + quando);
   else if (esq.length + 1 + quando.length <= cols) out.push("[L]" + esq + "[R]" + quando);
   else {
